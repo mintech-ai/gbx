@@ -181,7 +181,18 @@
       <div class="bg-white rounded-lg shadow-md border border-gray-200 w-full overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
-            <thead><tr class="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider border-b"><th class="p-4 font-semibold">Waktu</th><th class="p-4 font-semibold">ID</th><th class="p-4 font-semibold">Surveyor & Mitra</th><th class="p-4 font-semibold">Area Kerja</th><th class="p-4 font-semibold">Status Pengawas</th><th class="p-4 font-semibold text-center">Action</th></tr></thead>
+            <thead>
+              <tr class="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider border-b">
+                <th class="p-4 font-semibold">Waktu</th>
+                <th class="p-4 font-semibold">ID</th>
+                <th class="p-4 font-semibold">Surveyor & Mitra</th>
+                <th class="p-4 font-semibold">Area Kerja</th>
+                <!-- DITAMBAHKAN: Kolom Nama Front -->
+                <th class="p-4 font-semibold">Nama Front</th>
+                <th class="p-4 font-semibold">Status Pengawas</th>
+                <th class="p-4 font-semibold text-center">Action</th>
+              </tr>
+            </thead>
             <tbody id="pengawasTableBody" class="text-sm divide-y divide-gray-100"></tbody>
           </table>
           <div id="pengawasEmpty" class="hidden p-8 text-center text-gray-400">Tidak ada data ditemukan untuk filter ini.</div>
@@ -382,10 +393,9 @@
     let currentUser = null;
     let materialChartInst = null, areaChartInst = null, timeChartInst = null, mapInstance = null, mapMarkersLayer = null;
     let globalTableData = [], globalTodayPlanData = [], allSurveyors = [], activeRecordId = null;
-    let currentDashboardData = []; // Export CSV Dashboard
-    let currentMgmtData = []; // Export CSV Management
+    let currentDashboardData = []; 
+    let currentMgmtData = []; 
     
-    // Pagination Management Variable
     let mgmtCurrentPage = 1;
     const mgmtRowsPerPage = 10;
     
@@ -394,7 +404,6 @@
     const OFFLINE_KEY = "gradebox_offline_data";
     const MASTER_SURVEYOR_KEY = "gradebox_master_surveyor";
 
-    // PWA & AUTO-UPDATE
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
         navigator.serviceWorker.register('./sw.js').then(function(reg) {
@@ -426,7 +435,6 @@
       });
     }
 
-    // KAMERA CUSTOM FORM UTAMA & MODAL
     function triggerCamera() { const f = document.getElementById('photoInput'); f.setAttribute('capture', 'environment'); f.click(); }
     function triggerGallery() { const f = document.getElementById('photoInput'); f.removeAttribute('capture'); f.click(); }
     function showFileName() {
@@ -461,7 +469,6 @@
       window.addEventListener('offline', checkNetworkStatus);
       checkNetworkStatus();
 
-      // Inisialisasi Tanggal Filter Data Master Default (1 Hari Kebelakang - Hari ini)
       const today = new Date(); const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
       document.getElementById('mgmt_start').value = yesterday.toISOString().split('T')[0]; document.getElementById('mgmt_end').value = today.toISOString().split('T')[0];
 
@@ -685,7 +692,8 @@
         empty.classList.add('hidden');
         filteredData.forEach(function(row) {
           const badgeColor = row.pengawas ? "bg-theme4 text-theme1" : "bg-red-100 text-red-700";
-          tbody.innerHTML += '<tr class="hover:bg-gray-50 transition"><td class="p-4 text-gray-500 font-mono text-xs max-w-[120px] truncate" title="'+row.time+'">' + row.time + '</td><td class="p-4 font-mono font-medium text-theme2">' + row.id + '</td><td class="p-4 text-theme1 font-semibold">' + row.surveyor + ' <br><span class="text-xs text-gray-400 font-mono font-normal">Mitra: ' + row.mitra + '</span></td><td class="p-4 text-gray-600 text-xs font-semibold">' + row.area + ' <br><span class="text-gray-400 font-normal">' + row.material + '</span></td><td class="p-4"><span class="px-2 py-1 ' + badgeColor + ' rounded text-xs font-bold shadow-sm">' + (row.pengawas || "Belum Diperiksa") + '</span></td><td class="p-4 text-center space-x-2"><button onclick="openDetails(\'' + row.id + '\')" class="p-2 bg-theme5 bg-opacity-30 text-theme1 hover:bg-theme4 rounded-lg"><i class="ph-fill ph-eye text-xl"></i></button><button onclick="confirmDelete(\'' + row.id + '\', \'Data\')" class="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg"><i class="ph-fill ph-trash text-xl"></i></button></td></tr>';
+          // DITAMBAHKAN: Data "Nama Front" dirender pada elemen td baru.
+          tbody.innerHTML += '<tr class="hover:bg-gray-50 transition"><td class="p-4 text-gray-500 font-mono text-xs max-w-[120px] truncate" title="'+row.time+'">' + row.time + '</td><td class="p-4 font-mono font-medium text-theme2">' + row.id + '</td><td class="p-4 text-theme1 font-semibold">' + row.surveyor + ' <br><span class="text-xs text-gray-400 font-mono font-normal">Mitra: ' + row.mitra + '</span></td><td class="p-4 text-gray-600 text-xs font-semibold">' + row.area + ' <br><span class="text-gray-400 font-normal">' + row.material + '</span></td><td class="p-4 text-theme2 font-semibold text-sm">' + (row.nama_front || "-") + '</td><td class="p-4"><span class="px-2 py-1 ' + badgeColor + ' rounded text-xs font-bold shadow-sm">' + (row.pengawas || "Belum Diperiksa") + '</span></td><td class="p-4 text-center space-x-2"><button onclick="openDetails(\'' + row.id + '\')" class="p-2 bg-theme5 bg-opacity-30 text-theme1 hover:bg-theme4 rounded-lg"><i class="ph-fill ph-eye text-xl"></i></button><button onclick="confirmDelete(\'' + row.id + '\', \'Data\')" class="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg"><i class="ph-fill ph-trash text-xl"></i></button></td></tr>';
         });
       }
     }
@@ -962,7 +970,6 @@
         const rec = globalPlanData.find(function(x) { return x.ID === id; }); if(!rec) return;
         document.getElementById('plan_id').value = rec.ID; 
         
-        // Memastikan edit form date hanya membutuhkan YYYY-MM-DD
         let editDateStr = rec.Date;
         if (editDateStr && editDateStr.includes(' ')) editDateStr = editDateStr.split(' ')[0];
 
@@ -1060,16 +1067,17 @@
         }
         document.getElementById('modalMgmt').classList.remove('hidden');
     }
+    
     function closeMgmtModal() { document.getElementById('modalMgmt').classList.add('hidden'); }
 
     async function saveMgmt(e) {
-        e.preventDefault(); const sheet = document.getElementById('mgmt_sheet').value; const btn = document.getElementById('btnSaveMgmt'); btn.disabled = true; btn.textContent = 'Menyimpan...';
-        let payload = {}; let action = '';
-        if (sheet === 'Surveyor') { payload = { nama: document.getElementById('mgmt_nama').value, mitra: document.getElementById('mgmt_mitra').value }; action = 'saveSurveyor'; }
+        e.preventDefault(); const btn = document.getElementById('btnSaveMgmt'); btn.disabled = true; btn.textContent = 'Menyimpan...';
+        const sheet = document.getElementById('mgmt_sheet').value; let payload = {};
+        if (sheet === 'Surveyor') { payload = { nama: document.getElementById('mgmt_nama').value, mitra: document.getElementById('mgmt_mitra').value }; }
         try {
-            const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: action, data: payload }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
+            const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveMasterData', sheetName: sheet, data: payload }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
             const json = await res.json();
-            if(json.status === 'success') { Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Tersimpan', showConfirmButton: false, timer: 1500}); closeMgmtModal(); fetchManagementData(); } else throw new Error(json.message);
+            if(json.status === 'success') { Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Data Disimpan', showConfirmButton: false, timer: 1500}); closeMgmtModal(); fetchManagementData(); } else throw new Error(json.message);
         } catch(err) { Swal.fire('Error', err.toString(), 'error'); }
         btn.disabled = false; btn.textContent = 'Simpan';
     }
