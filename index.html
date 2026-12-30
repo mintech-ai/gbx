@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#22577a">
   <title>Gradebox Monitoring v2</title>
-  
-  <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" href="https://placehold.co/192x192/22577a/ffffff?text=GB">
 
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png">
+  
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/@phosphor-icons/web"></script>
@@ -18,9 +19,14 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <script>
-    tailwind.config = { 
-      theme: { extend: { colors: { theme1: '#22577a', theme2: '#38a3a5', theme3: '#57cc99', theme4: '#80ed99', theme5: '#c7f9cc' }, fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['Roboto Mono', 'monospace'] } } } 
-    }
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { theme1: '#22577a', theme2: '#38a3a5', theme3: '#57cc99', theme4: '#80ed99', theme5: '#c7f9cc' },
+          fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['Roboto Mono', 'monospace'] }
+        }
+      }
+    };
   </script>
 
   <style>
@@ -41,16 +47,35 @@
         <h2 class="text-2xl font-bold text-theme1">Gradebox v2</h2>
         <p class="text-gray-500 text-sm">Silakan login untuk melanjutkan</p>
       </div>
-      <form id="loginForm" onsubmit="handleLogin(event)">
+
+      <div id="loginOfflineNote" class="hidden mb-4 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold px-3 py-2 rounded flex items-center">
+        <i class="ph ph-wifi-slash mr-2 text-base"></i> Anda sedang offline. Login pertama memerlukan internet.
+      </div>
+
+      <div id="authCheckingState" class="hidden py-8 text-center">
+        <div class="loader h-8 w-8 rounded-full border-4 border-gray-200 mx-auto mb-3"></div>
+        <p class="text-sm text-gray-600 font-semibold">Memverifikasi sesi...</p>
+      </div>
+
+      <form id="loginForm" onsubmit="handleLogin(event)" autocomplete="on">
         <div class="mb-4">
-          <label class="block text-sm font-semibold mb-1">Username</label>
-          <input type="text" id="login_user" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2">
+          <label class="block text-sm font-semibold mb-1" for="login_user">Username</label>
+          <input type="text" id="login_user" name="username" autocomplete="username" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2">
         </div>
         <div class="mb-6">
-          <label class="block text-sm font-semibold mb-1">Password</label>
-          <input type="password" id="login_pass" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2">
+          <label class="block text-sm font-semibold mb-1" for="login_pass">Password</label>
+          <div class="relative">
+            <input type="password" id="login_pass" name="password" autocomplete="current-password" required class="w-full border border-gray-300 rounded px-3 py-2 pr-10 focus:outline-none focus:border-theme2">
+            <button type="button" onclick="togglePasswordVisibility('login_pass', 'login_pass_eye')" class="absolute inset-y-0 right-0 px-3 text-gray-400 hover:text-theme1" aria-label="Tampilkan atau sembunyikan password">
+              <i id="login_pass_eye" class="ph ph-eye text-lg"></i>
+            </button>
+          </div>
         </div>
-        <button type="submit" class="w-full bg-theme2 hover:bg-theme1 text-white font-bold py-3 px-4 rounded transition shadow">LOGIN</button>
+        <button type="submit" id="loginSubmitBtn" class="w-full bg-theme2 hover:bg-theme1 text-white font-bold py-3 px-4 rounded transition shadow flex items-center justify-center disabled:opacity-60">
+          <span id="loginBtnText">LOGIN</span>
+          <div id="loginBtnSpinner" class="loader ml-3 rounded-full border-2 border-white border-t-transparent h-4 w-4 hidden"></div>
+        </button>
+        <p class="text-[11px] text-gray-400 text-center mt-4">Login pertama membutuhkan internet. Setelah masuk, sesi aktif dapat digunakan secara offline hingga kedaluwarsa.</p>
       </form>
     </div>
   </div>
@@ -72,56 +97,70 @@
         <button onclick="switchTab('plan')" id="desk-tab-plan" class="hover:text-theme3 font-semibold h-[64px] border-b-2 border-transparent transition hidden">Data Plan</button>
         <button onclick="switchTab('management')" id="desk-tab-management" class="hover:text-theme3 font-semibold h-[64px] border-b-2 border-transparent transition hidden">Manajemen</button>
       </nav>
-      <div class="flex items-center space-x-3">
-        <div id="userInfoDisplay" class="hidden text-xs text-theme4 font-mono mr-2 bg-black bg-opacity-30 px-2 py-1 rounded border border-theme2"></div>
+      <div class="flex items-center space-x-2">
+        <div id="userInfoDisplay" class="hidden text-xs text-theme4 font-mono bg-black bg-opacity-30 px-2 py-1 rounded border border-theme2"></div>
+        <button id="deskChangePassBtn" onclick="openChangePassModal()" class="hidden md:inline-flex items-center text-white hover:text-theme4 p-2 rounded transition" title="Ganti Password">
+          <i class="ph ph-key text-lg"></i>
+        </button>
+        <button id="deskLogoutBtn" onclick="logout()" class="hidden md:inline-flex items-center text-red-300 hover:text-red-100 p-2 rounded transition" title="Logout">
+          <i class="ph ph-sign-out text-lg"></i>
+        </button>
         <div id="offlineIndicatorMobile" class="hidden h-3 w-3 rounded-full bg-red-500 animate-pulse" title="Offline Mode Aktif"></div>
         <button onclick="toggleMobileMenu()" class="text-white hover:text-theme3 focus:outline-none p-2 md:hidden"><i class="ph ph-list text-2xl"></i></button>
       </div>
     </div>
   </header>
 
-  <div id="offlineBanner" class="hidden bg-red-500 text-white text-xs font-bold px-4 py-2 flex justify-between items-center z-30 relative shadow-md"><span><i class="ph ph-wifi-slash mr-1"></i> Mode Offline Aktif. Gunakan data master yang tersimpan.</span></div>
+  <div id="offlineBanner" class="hidden bg-red-500 text-white text-xs font-bold px-4 py-2 flex justify-between items-center z-30 relative shadow-md">
+    <span><i class="ph ph-wifi-slash mr-1"></i> Mode Offline Aktif. Sesi &amp; data master lokal digunakan.</span>
+  </div>
   <div id="syncBanner" class="hidden bg-orange-100 text-orange-800 border-b border-orange-200 text-sm font-semibold px-4 py-3 flex justify-between items-center z-30 relative shadow-md">
-    <span><i class="ph ph-cloud-arrow-up mr-2 text-lg"></i> <span id="syncCount">0</span> Data Tersimpan Offline</span><button onclick="syncOfflineData()" class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1 rounded shadow text-xs transition">Sinkronisasi</button>
+    <span><i class="ph ph-cloud-arrow-up mr-2 text-lg"></i> <span id="syncCount">0</span> Data Tersimpan Offline</span>
+    <button onclick="syncOfflineData()" class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1 rounded shadow text-xs transition">Sinkronisasi</button>
   </div>
 
   <!-- MOBILE MENU -->
   <div id="mobile-menu" class="hidden absolute top-[64px] left-0 w-full bg-theme1 border-t border-theme2 z-50 shadow-xl">
-    <button onclick="switchTab('home'); toggleMobileMenu()" id="mob-tab-home" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition">Home</button>
-    <button onclick="switchTab('survey'); toggleMobileMenu()" id="mob-tab-survey" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Form Survey</button>
-    <button onclick="switchTab('pengawas'); toggleMobileMenu()" id="mob-tab-pengawas" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Form Pengawas</button>
-    <button onclick="switchTab('dashboard'); toggleMobileMenu()" id="mob-tab-dashboard" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition">Dashboard</button>
-    <button onclick="switchTab('map'); toggleMobileMenu()" id="mob-tab-map" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition">Map</button>
-    <button onclick="switchTab('plan'); toggleMobileMenu()" id="mob-tab-plan" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Data Plan</button>
-    <button onclick="switchTab('management'); toggleMobileMenu()" id="mob-tab-management" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Manajemen</button>
-    
+    <button onclick="switchTab('home'); closeMobileMenu()" id="mob-tab-home" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition">Home</button>
+    <button onclick="switchTab('survey'); closeMobileMenu()" id="mob-tab-survey" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Form Survey</button>
+    <button onclick="switchTab('pengawas'); closeMobileMenu()" id="mob-tab-pengawas" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Form Pengawas</button>
+    <button onclick="switchTab('dashboard'); closeMobileMenu()" id="mob-tab-dashboard" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition">Dashboard</button>
+    <button onclick="switchTab('map'); closeMobileMenu()" id="mob-tab-map" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition">Map</button>
+    <button onclick="switchTab('plan'); closeMobileMenu()" id="mob-tab-plan" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Data Plan</button>
+    <button onclick="switchTab('management'); closeMobileMenu()" id="mob-tab-management" class="w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition hidden">Manajemen</button>
+
     <div class="border-t border-theme2 border-b">
-        <button onclick="syncMasterDataManual()" class="block w-full text-left px-4 py-3 font-semibold text-theme4 hover:bg-theme2 transition"><i class="ph ph-arrows-clockwise mr-2"></i>Sync Master Surveyor</button>
-        <button id="installAppBtn" onclick="installPWA()" class="hidden w-full text-left px-4 py-3 font-semibold text-theme5 bg-theme2 hover:bg-theme3 hover:text-theme1 transition border-t border-theme2"><i class="ph ph-download-simple mr-2"></i>Install Aplikasi Offline</button>
+      <button onclick="syncMasterDataManual()" class="block w-full text-left px-4 py-3 font-semibold text-theme4 hover:bg-theme2 transition"><i class="ph ph-arrows-clockwise mr-2"></i>Sync Master Surveyor</button>
+      <button id="installAppBtn" onclick="installPWA()" class="hidden w-full text-left px-4 py-3 font-semibold text-theme5 bg-theme2 hover:bg-theme3 hover:text-theme1 transition border-t border-theme2"><i class="ph ph-download-simple mr-2"></i>Install Aplikasi Offline</button>
     </div>
-    <button onclick="logout()" class="block w-full text-left px-4 py-3 font-semibold text-red-300 hover:bg-theme2 transition">Logout</button>
+    <button onclick="closeMobileMenu(); openChangePassModal()" class="block w-full text-left px-4 py-3 font-semibold text-white hover:bg-theme2 transition"><i class="ph ph-key mr-2"></i>Ganti Password</button>
+    <button onclick="logout()" class="block w-full text-left px-4 py-3 font-semibold text-red-300 hover:bg-theme2 transition"><i class="ph ph-sign-out mr-2"></i>Logout</button>
   </div>
 
   <main id="mainContainer" class="max-w-6xl mx-auto px-4 mt-6 pb-10">
-    
+
     <!-- HOME -->
     <section id="section-home" class="tab-section hidden">
       <div class="text-center py-12 md:py-20">
         <div class="inline-block p-4 bg-theme4 bg-opacity-30 rounded-full mb-4"><i class="ph-fill ph-bounding-box text-6xl text-theme2"></i></div>
         <h2 class="text-3xl md:text-4xl font-bold text-theme1 mb-4">Selamat Datang di Gradebox v2</h2>
-        <p class="text-gray-500 mb-10 max-w-xl mx-auto">Pilih menu navigasi di atas untuk memulai operasional harian.</p>
+        <p class="text-gray-500 mb-6 max-w-xl mx-auto">Pilih menu navigasi di atas untuk memulai operasional harian.</p>
+        <p id="homeSessionStatus" class="text-xs font-mono text-theme2"></p>
       </div>
     </section>
 
     <!-- FORM SURVEY -->
-    <section id="section-survey" class="tab-section hidden max-w-4xl mx-auto bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden block">
-      <div class="bg-theme5 px-6 py-4 border-b border-theme4 flex justify-between items-center"><h2 class="text-lg font-bold text-theme1">Input Data Surveyor</h2><span id="masterDataBadge" class="text-xs font-semibold px-2 py-1 bg-white text-theme2 rounded shadow-sm"><i class="ph ph-database"></i> Offline Ready</span></div>
+    <section id="section-survey" class="tab-section hidden max-w-4xl mx-auto bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden">
+      <div class="bg-theme5 px-6 py-4 border-b border-theme4 flex justify-between items-center">
+        <h2 class="text-lg font-bold text-theme1">Input Data Surveyor</h2>
+        <span id="masterDataBadge" class="text-xs font-semibold px-2 py-1 bg-white text-theme2 rounded shadow-sm"><i class="ph ph-database"></i> Offline Ready</span>
+      </div>
       <form id="gradeboxForm" class="p-6 space-y-8" onsubmit="handleFormSubmit(event)">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div><label class="block text-sm font-semibold mb-1">Waktu Survey <span class="text-red-500">*</span></label><input type="datetime-local" name="waktu_survey" id="waktu_survey" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2 font-mono text-sm"></div>
           <div><label class="block text-sm font-semibold mb-1">Mitra Kerja <span class="text-red-500">*</span></label><select name="mitra_kerja" id="mitra_kerja" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none pointer-events-none bg-gray-50 text-gray-600 font-bold"><option value="">-- Autofill --</option><option value="BUMA">BUMA</option><option value="SIS">SIS</option><option value="PPA">PPA</option></select></div>
           <div><label class="block text-sm font-semibold mb-1">Nama Surveyor <span class="text-red-500">*</span></label><select name="nama_surveyor" id="nama_surveyor" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2 focus:ring-1 focus:ring-theme2"><option value="">Loading Master Data...</option></select></div>
-          
+
           <div><label class="block text-sm font-semibold mb-1">Area Kerja <span class="text-red-500">*</span></label><div class="flex items-center space-x-4 mt-2"><label class="inline-flex items-center cursor-pointer"><input type="radio" name="area_kerja" value="Pit (Loading)" required class="text-theme2 w-4 h-4" onchange="toggleMaterial()"><span class="ml-2 text-sm">Pit (Loading)</span></label><label class="inline-flex items-center cursor-pointer"><input type="radio" name="area_kerja" value="Disposal (Dumping)" class="text-theme2 w-4 h-4" onchange="toggleMaterial()"><span class="ml-2 text-sm">Disposal (Dumping)</span></label></div></div>
           <div><label class="block text-sm font-semibold mb-1">Material <span class="text-red-500">*</span></label><div class="flex items-center space-x-4 mt-2"><label class="inline-flex items-center cursor-pointer" id="wrap_mat_ob"><input type="radio" name="material" id="mat_ob" value="OB" required class="text-theme2 w-4 h-4"><span class="ml-2 text-sm">OB</span></label><label class="inline-flex items-center cursor-pointer" id="wrap_mat_coal"><input type="radio" name="material" id="mat_coal" value="Coal" class="text-theme2 w-4 h-4"><span class="ml-2 text-sm">Coal</span></label></div></div>
         </div>
@@ -135,14 +174,14 @@
           <div><label class="block text-sm font-semibold mb-1">Target RL (m)<span class="text-red-500">*</span></label><input type="number" step="any" name="target_rl" required class="font-mono w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
           <div><label class="block text-sm font-semibold mb-1">RL Design (m)<span class="text-red-500">*</span></label><input type="number" step="any" name="rl_design" required class="font-mono w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
           <div class="md:col-span-2"><label class="block text-sm font-semibold mb-1">Grade (%) <span class="text-red-500">*</span></label><input type="number" step="any" name="grade" required class="font-mono w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
-          
+
           <div class="md:col-span-2 bg-theme5 bg-opacity-20 p-4 rounded border border-theme4 flex items-center justify-between">
             <div><label class="block text-sm font-semibold mb-1 text-theme1">Get Coordinate (Optional)</label><input type="text" name="coordinates" id="coordinates" readonly class="font-mono text-sm bg-transparent w-full focus:outline-none text-theme2" placeholder="Belum didapatkan"></div>
             <button type="button" onclick="getLocation()" class="bg-theme3 hover:bg-theme2 text-white font-semibold text-sm px-4 py-2 rounded transition shadow"><i class="ph ph-crosshair font-bold mr-1"></i>Get GPS</button>
           </div>
 
           <div class="md:col-span-2"><label class="block text-sm font-semibold mb-1">Catatan</label><textarea name="keterangan" rows="2" class="w-full border border-gray-300 rounded px-3 py-2"></textarea></div>
-          
+
           <div class="md:col-span-2">
             <label class="block text-sm font-semibold mb-1">Foto Gradebox</label>
             <div class="flex space-x-3">
@@ -152,7 +191,6 @@
             <input type="file" id="photoInput" name="photo" accept="image/*" class="hidden" onchange="showFileName()">
             <p id="photoFileName" class="text-xs text-gray-500 mt-2 font-mono italic">Belum ada foto yang dipilih.</p>
           </div>
-
         </div>
 
         <div class="pt-4 border-t border-gray-200 flex justify-end">
@@ -185,9 +223,8 @@
               <tr class="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider border-b">
                 <th class="p-4 font-semibold">Waktu</th>
                 <th class="p-4 font-semibold">ID</th>
-                <th class="p-4 font-semibold">Surveyor & Mitra</th>
+                <th class="p-4 font-semibold">Surveyor &amp; Mitra</th>
                 <th class="p-4 font-semibold">Area Kerja</th>
-                <!-- DITAMBAHKAN: Kolom Nama Front -->
                 <th class="p-4 font-semibold">Nama Front</th>
                 <th class="p-4 font-semibold">Status Pengawas</th>
                 <th class="p-4 font-semibold text-center">Action</th>
@@ -202,8 +239,10 @@
 
     <!-- DASHBOARD -->
     <section id="section-dashboard" class="tab-section hidden">
-      <div class="mb-6 flex flex-col md:flex-row md:justify-between md:items-end"><div><h2 class="text-xl font-bold text-theme1 border-l-4 border-theme3 pl-3">Dashboard Gradebox</h2></div></div>
-      
+      <div class="mb-6 flex flex-col md:flex-row md:justify-between md:items-end">
+        <div><h2 class="text-xl font-bold text-theme1 border-l-4 border-theme3 pl-3">Dashboard Gradebox</h2></div>
+      </div>
+
       <div id="filter-container-dashboard" class="mb-4 flex flex-wrap gap-2 border-b border-gray-200 pb-4">
         <button onclick="setMitraFilter('Semua', 'dashboard')" id="flt-dashboard-Semua" class="px-5 py-2 rounded font-bold text-sm bg-theme2 text-white transition shadow-sm">Semua</button>
         <button onclick="setMitraFilter('BUMA', 'dashboard')" id="flt-dashboard-BUMA" class="px-5 py-2 rounded font-bold text-sm bg-white text-theme1 border border-theme2 transition shadow-sm">BUMA</button>
@@ -217,7 +256,7 @@
         <div class="bg-white rounded-lg shadow-md border border-gray-100 p-4 border-t-4 border-t-theme3"><h3 class="text-xs text-gray-500 font-bold uppercase mb-1">Loading Coal</h3><p class="text-2xl lg:text-3xl font-bold font-mono text-theme1" id="cardPitCoal">-</p><p class="text-[10px] text-gray-400 mt-1">Actual / Plan</p></div>
         <div class="bg-white rounded-lg shadow-md border border-gray-100 p-4 border-t-4 border-t-theme4"><h3 class="text-xs text-gray-500 font-bold uppercase mb-1">Disposal</h3><p class="text-2xl lg:text-3xl font-bold font-mono text-theme1" id="cardDisposal">-</p><p class="text-[10px] text-gray-400 mt-1">Actual / Plan</p></div>
       </div>
-      
+
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
         <div class="bg-white rounded-lg shadow-md border border-gray-100 p-5"><h3 class="text-sm font-bold text-center mb-1 text-theme1">Distribusi Material</h3><p class="text-[10px] text-gray-400 text-center mb-4 italic">Hanya area Pit. Klik batang untuk filter tabel.</p><div class="h-56 relative"><canvas id="materialChart"></canvas></div></div>
         <div class="bg-white rounded-lg shadow-md border border-gray-100 p-5"><h3 class="text-sm font-bold text-center mb-1 text-theme1">Distribusi Area Kerja</h3><p class="text-[10px] text-gray-400 text-center mb-4 italic">Klik blok batang grafik untuk memfilter tabel.</p><div class="h-56 relative"><canvas id="areaChart"></canvas></div></div>
@@ -235,7 +274,7 @@
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
-            <thead><tr class="bg-white text-xs text-gray-500 uppercase tracking-wider border-b"><th class="p-3 font-semibold">Waktu</th><th class="p-3 font-semibold">Surveyor & Mitra</th><th class="p-3 font-semibold">Area</th><th class="p-3 font-semibold">Mat</th><th class="p-3 font-semibold">Pengawas</th><th class="p-3 font-semibold">Front</th><th class="p-3 font-semibold">Grd</th></tr></thead>
+            <thead><tr class="bg-white text-xs text-gray-500 uppercase tracking-wider border-b"><th class="p-3 font-semibold">Waktu</th><th class="p-3 font-semibold">Surveyor &amp; Mitra</th><th class="p-3 font-semibold">Area</th><th class="p-3 font-semibold">Mat</th><th class="p-3 font-semibold">Pengawas</th><th class="p-3 font-semibold">Front</th><th class="p-3 font-semibold">Grd</th></tr></thead>
             <tbody id="dashboardTableBody" class="text-sm divide-y divide-gray-100"></tbody>
           </table>
           <div id="dashTableEmpty" class="hidden p-6 text-center text-gray-400 text-sm">Tidak ada data sesuai filter.</div>
@@ -264,24 +303,23 @@
     <section id="section-management" class="tab-section hidden">
       <div class="mb-6 flex flex-col md:flex-row md:justify-between md:items-end">
         <div><h2 class="text-xl font-bold text-theme1 border-l-4 border-theme4 pl-3">Data Master Administrator</h2></div>
-        <div class="mt-4 md:mt-0 flex space-x-2 items-center">
-            <!-- Filter Tanggal (Hanya Muncul Untuk Tabel Gradebox) -->
-            <div id="mgmtDateFilters" class="hidden items-center space-x-2 mr-2">
-                <input type="date" id="mgmt_start" class="border border-theme3 rounded px-2 py-2 text-xs font-mono focus:outline-none">
-                <span class="text-xs text-gray-500 font-bold">SD</span>
-                <input type="date" id="mgmt_end" class="border border-theme3 rounded px-2 py-2 text-xs font-mono focus:outline-none">
-                <button onclick="fetchManagementData()" class="bg-theme2 text-white px-3 py-2 rounded text-xs font-bold shadow"><i class="ph ph-magnifying-glass"></i> Filter</button>
-            </div>
-            <select id="mgmtSelect" onchange="toggleMgmtFilters(); fetchManagementData()" class="border border-theme2 rounded px-3 py-2 text-sm font-bold text-theme1 focus:outline-none bg-theme5 bg-opacity-30">
-                <option value="Surveyor">Tabel Surveyor</option>
-                <option value="Data">Tabel Gradebox</option>
-            </select>
-            <button onclick="openMgmtModal()" id="btnMgmtAdd" class="bg-theme2 hover:bg-theme1 text-white px-4 py-2 rounded text-sm font-bold shadow flex items-center transition"><i class="ph ph-plus-circle mr-2"></i> Tambah</button>
+        <div class="mt-4 md:mt-0 flex flex-wrap gap-2 items-center">
+          <div id="mgmtDateFilters" class="hidden items-center space-x-2 mr-1">
+            <input type="date" id="mgmt_start" class="border border-theme3 rounded px-2 py-2 text-xs font-mono focus:outline-none">
+            <span class="text-xs text-gray-500 font-bold">SD</span>
+            <input type="date" id="mgmt_end" class="border border-theme3 rounded px-2 py-2 text-xs font-mono focus:outline-none">
+            <button onclick="fetchManagementData()" class="bg-theme2 text-white px-3 py-2 rounded text-xs font-bold shadow"><i class="ph ph-magnifying-glass"></i> Filter</button>
+          </div>
+          <select id="mgmtSelect" onchange="toggleMgmtFilters(); fetchManagementData()" class="border border-theme2 rounded px-3 py-2 text-sm font-bold text-theme1 focus:outline-none bg-theme5 bg-opacity-30">
+            <option value="Surveyor">Tabel Surveyor</option>
+            <option value="Data">Tabel Gradebox</option>
+          </select>
+          <button onclick="openMgmtModal()" id="btnMgmtAdd" class="bg-theme2 hover:bg-theme1 text-white px-4 py-2 rounded text-sm font-bold shadow flex items-center transition"><i class="ph ph-plus-circle mr-2"></i> Tambah</button>
         </div>
       </div>
       <div class="bg-white rounded-lg shadow-md border border-gray-200 w-full overflow-hidden">
         <div class="bg-theme5 bg-opacity-20 px-4 py-2 border-b border-theme5 flex justify-end items-center">
-            <button onclick="downloadMgmtCSV()" class="text-xs font-semibold px-3 py-1 bg-white border border-theme3 text-theme2 hover:bg-theme5 rounded transition flex items-center"><i class="ph ph-download-simple mr-1"></i> Download CSV</button>
+          <button onclick="downloadMgmtCSV()" class="text-xs font-semibold px-3 py-1 bg-white border border-theme3 text-theme2 hover:bg-theme5 rounded transition flex items-center"><i class="ph ph-download-simple mr-1"></i> Download CSV</button>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
@@ -290,7 +328,6 @@
           </table>
           <div id="mgmtEmpty" class="hidden p-8 text-center text-gray-400">Loading Data / Kosong</div>
         </div>
-        <!-- Paging Controls -->
         <div id="mgmtPagination" class="bg-gray-50 px-4 py-3 border-t border-gray-200 flex justify-between items-center text-sm"></div>
       </div>
     </section>
@@ -302,10 +339,10 @@
     <div id="filter-container-map" class="absolute top-4 left-14 z-[400] bg-white p-2 rounded shadow-lg border border-gray-200 text-xs font-semibold flex flex-col md:flex-row gap-2">
       <span class="text-gray-500 flex items-center pr-2 md:border-r border-gray-200"><i class="ph ph-funnel mr-1"></i> Filter:</span>
       <div class="flex gap-2">
-          <button onclick="setMitraFilter('Semua', 'map')" id="flt-map-Semua" class="px-3 py-1 bg-theme2 text-white rounded transition shadow-sm">Semua</button>
-          <button onclick="setMitraFilter('BUMA', 'map')" id="flt-map-BUMA" class="px-3 py-1 bg-white text-theme1 border border-theme2 rounded transition shadow-sm">BUMA</button>
-          <button onclick="setMitraFilter('SIS', 'map')" id="flt-map-SIS" class="px-3 py-1 bg-white text-theme1 border border-theme2 rounded transition shadow-sm">SIS</button>
-          <button onclick="setMitraFilter('PPA', 'map')" id="flt-map-PPA" class="px-3 py-1 bg-white text-theme1 border border-theme2 rounded transition shadow-sm">PPA</button>
+        <button onclick="setMitraFilter('Semua', 'map')" id="flt-map-Semua" class="px-3 py-1 bg-theme2 text-white rounded transition shadow-sm">Semua</button>
+        <button onclick="setMitraFilter('BUMA', 'map')" id="flt-map-BUMA" class="px-3 py-1 bg-white text-theme1 border border-theme2 rounded transition shadow-sm">BUMA</button>
+        <button onclick="setMitraFilter('SIS', 'map')" id="flt-map-SIS" class="px-3 py-1 bg-white text-theme1 border border-theme2 rounded transition shadow-sm">SIS</button>
+        <button onclick="setMitraFilter('PPA', 'map')" id="flt-map-PPA" class="px-3 py-1 bg-white text-theme1 border border-theme2 rounded transition shadow-sm">PPA</button>
       </div>
     </div>
     <div class="absolute top-4 right-4 z-[400] bg-white p-3 rounded shadow-lg border border-gray-200 text-xs font-semibold">
@@ -318,10 +355,10 @@
   <!-- MODAL: DETAILS / PENGAWAS -->
   <div id="modalDetails" class="hidden fixed inset-0 z-[60] bg-black bg-opacity-60 flex items-center justify-center p-4">
     <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-      <div class="bg-theme1 text-white px-5 py-3 flex justify-between items-center"><h3 class="font-bold text-lg" id="mdl_title"><i class="ph ph-list-magnifying-glass mr-2 text-theme4"></i>Detail Data</h3><button onclick="closeModal()" class="text-gray-300 hover:text-white"><i class="ph ph-x text-2xl"></i></button></div>
+      <div class="bg-theme1 text-white px-5 py-3 flex justify-between items-center"><h3 class="font-bold text-lg" id="mdl_title">Detail Data</h3><button onclick="closeModal()" class="text-gray-300 hover:text-white"><i class="ph ph-x text-2xl"></i></button></div>
       <div class="p-5 overflow-y-auto bg-gray-50 flex-grow grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-        <div class="col-span-2 md:col-span-1"><span class="block text-gray-500 text-xs">Waktu (ISO) & Surveyor</span><strong id="mdl_waktu" class="text-theme1 block text-xs"></strong></div>
-        <div class="col-span-2 md:col-span-1"><span class="block text-gray-500 text-xs">Area & Material</span><strong id="mdl_area" class="text-theme1 block"></strong></div>
+        <div class="col-span-2 md:col-span-1"><span class="block text-gray-500 text-xs">Waktu (ISO) &amp; Surveyor</span><strong id="mdl_waktu" class="text-theme1 block text-xs"></strong></div>
+        <div class="col-span-2 md:col-span-1"><span class="block text-gray-500 text-xs">Area &amp; Material</span><strong id="mdl_area" class="text-theme1 block"></strong></div>
         <div class="col-span-2 border-t border-gray-200 my-1"></div>
         <div class="col-span-2 bg-white border border-gray-200 shadow-sm p-3 rounded mb-1"><span class="text-gray-400 text-xs block">Nama Front</span><span id="mdl_front" class="font-semibold text-theme2"></span></div>
         <div class="col-span-2 bg-white border border-gray-200 shadow-sm p-3 rounded mb-1"><span class="text-gray-400 text-xs block font-bold mb-2">Foto Lapangan</span><div id="mdl_photo_container" class="mt-2 text-center"></div></div>
@@ -337,12 +374,18 @@
           <label class="block text-gray-500 text-xs font-bold mb-1 border-b pb-1">Input Verifikasi Pengawas</label>
           <input type="text" id="modal_pengawas_input" placeholder="Ketik nama verifikator di sini..." class="w-full border border-theme3 bg-theme5 bg-opacity-20 rounded px-3 py-2 font-semibold text-theme1 focus:ring-1 focus:ring-theme2 focus:outline-none mb-3">
           <label class="block text-gray-500 text-xs font-bold mb-1">Foto Verifikasi (Opsional)</label>
-          <div class="flex space-x-3 mb-2"><button type="button" onclick="triggerModalCamera()" class="flex-1 bg-theme2 hover:bg-theme1 text-white font-semibold text-xs py-2 px-3 rounded transition shadow flex items-center justify-center"><i class="ph ph-camera text-base mr-2"></i> Kamera</button><button type="button" onclick="triggerModalGallery()" class="flex-1 bg-white border border-theme3 hover:bg-gray-50 text-theme1 font-semibold text-xs py-2 px-3 rounded transition shadow flex items-center justify-center"><i class="ph ph-image text-base mr-2"></i> Galeri</button></div>
+          <div class="flex space-x-3 mb-2">
+            <button type="button" onclick="triggerModalCamera()" class="flex-1 bg-theme2 hover:bg-theme1 text-white font-semibold text-xs py-2 px-3 rounded transition shadow flex items-center justify-center"><i class="ph ph-camera text-base mr-2"></i> Kamera</button>
+            <button type="button" onclick="triggerModalGallery()" class="flex-1 bg-white border border-theme3 hover:bg-gray-50 text-theme1 font-semibold text-xs py-2 px-3 rounded transition shadow flex items-center justify-center"><i class="ph ph-image text-base mr-2"></i> Galeri</button>
+          </div>
           <input type="file" id="modal_photoInput" accept="image/*" class="hidden" onchange="showModalFileName()">
           <p id="modal_photoFileName" class="text-xs text-gray-500 font-mono italic">Belum ada foto verifikasi.</p>
         </div>
       </div>
-      <div class="bg-white px-5 py-3 border-t border-gray-200 flex justify-end space-x-3"><button onclick="closeModal()" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded font-semibold transition">Tutup</button><button onclick="savePengawas()" id="btnSavePengawas" class="px-6 py-2 bg-theme2 hover:bg-theme1 text-white rounded font-bold transition flex items-center shadow"><i class="ph ph-check-circle text-lg mr-2"></i> Simpan</button></div>
+      <div class="bg-white px-5 py-3 border-t border-gray-200 flex justify-end space-x-3">
+        <button onclick="closeModal()" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded font-semibold transition">Tutup</button>
+        <button onclick="savePengawas()" id="btnSavePengawas" class="px-6 py-2 bg-theme2 hover:bg-theme1 text-white rounded font-bold transition flex items-center shadow"><i class="ph ph-check-circle text-lg mr-2"></i> Simpan</button>
+      </div>
     </div>
   </div>
 
@@ -355,8 +398,8 @@
         <div><label class="block text-sm font-semibold mb-1">Tanggal</label><input type="date" id="plan_date" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
         <div><label class="block text-sm font-semibold mb-1">Mitra Kerja</label><input type="text" id="plan_mitra" readonly class="w-full border border-gray-300 rounded px-3 py-2 bg-gray-100 font-bold text-gray-500"></div>
         <div class="grid grid-cols-2 gap-4">
-            <div><label class="block text-sm font-semibold mb-1 text-theme1">Loading OB</label><input type="number" id="plan_ob" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
-            <div><label class="block text-sm font-semibold mb-1 text-theme1">Loading Coal</label><input type="number" id="plan_coal" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
+          <div><label class="block text-sm font-semibold mb-1 text-theme1">Loading OB</label><input type="number" id="plan_ob" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
+          <div><label class="block text-sm font-semibold mb-1 text-theme1">Loading Coal</label><input type="number" id="plan_coal" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
         </div>
         <div><label class="block text-sm font-semibold mb-1 text-theme2">Disposal</label><input type="number" id="plan_disposal" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>
         <div class="pt-2 border-t border-gray-200 flex justify-end space-x-3"><button type="button" onclick="closePlanModal()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded font-semibold transition">Batal</button><button type="submit" id="btnSavePlan" class="px-6 py-2 bg-theme2 text-white rounded font-bold transition flex items-center shadow">Simpan</button></div>
@@ -376,33 +419,385 @@
     </div>
   </div>
 
+  <!-- MODAL: CHANGE PASSWORD -->
+  <div id="modalChangePass" class="hidden fixed inset-0 z-[70] bg-black bg-opacity-60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-md flex flex-col overflow-hidden">
+      <div class="bg-theme1 text-white px-5 py-3 flex justify-between items-center">
+        <h3 class="font-bold text-lg"><i class="ph ph-key mr-2 text-theme4"></i>Ganti Password</h3>
+        <button onclick="closeChangePassModal()" class="text-gray-300 hover:text-white"><i class="ph ph-x text-2xl"></i></button>
+      </div>
+      <form id="changePassForm" class="p-5 space-y-4" onsubmit="handleChangePassword(event)">
+        <div>
+          <label class="block text-sm font-semibold mb-1" for="cp_old">Password Lama</label>
+          <input type="password" id="cp_old" autocomplete="current-password" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold mb-1" for="cp_new">Password Baru (min. 8 karakter)</label>
+          <input type="password" id="cp_new" autocomplete="new-password" minlength="8" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold mb-1" for="cp_confirm">Konfirmasi Password Baru</label>
+          <input type="password" id="cp_confirm" autocomplete="new-password" minlength="8" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2">
+        </div>
+        <div class="pt-2 border-t border-gray-200 flex justify-end space-x-3">
+          <button type="button" onclick="closeChangePassModal()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded font-semibold transition">Batal</button>
+          <button type="submit" id="btnSavePass" class="px-6 py-2 bg-theme2 hover:bg-theme1 text-white rounded font-bold transition shadow">Simpan Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
-    // WAJIB: Masukkan URL Web App Eksekusi Google Apps Script Anda (berakhiran /exec)
+    // URL Web App Google Apps Script (berakhiran /exec)
     const GAS_API_URL = "https://script.google.com/macros/s/AKfycbylpky6HqNT-deDmT1JZEcOny5nE7Q5YxrWPD1gNcruC9S9CwNJF8oOOon1MNSetNXZ/exec";
 
-    const USER_DB = [
-      {user: 'user_sis', pass: 'sis#123', mitra: 'SIS', level: 'Surveyor'},
-      {user: 'user_ppa', pass: 'ppa.123', mitra: 'PPA', level: 'Surveyor'},
-      {user: 'user_buma', pass: 'buma@123', mitra: 'BUMA', level: 'Surveyor'},
-      {user: 'spv_sis', pass: 'sis#123', mitra: 'SIS', level: 'Pengawas'},
-      {user: 'spv_ppa', pass: 'ppa.123', mitra: 'PPA', level: 'Pengawas'},
-      {user: 'spv_buma', pass: 'buma@123', mitra: 'BUMA', level: 'Pengawas'},
-      {user: 'user_adaro', pass: 'adaro#123', mitra: 'adaro', level: 'Pengawas'}
-    ];
-
-    let currentUser = null;
-    let materialChartInst = null, areaChartInst = null, timeChartInst = null, mapInstance = null, mapMarkersLayer = null;
-    let globalTableData = [], globalTodayPlanData = [], allSurveyors = [], activeRecordId = null;
-    let currentDashboardData = []; 
-    let currentMgmtData = []; 
-    
-    let mgmtCurrentPage = 1;
-    const mgmtRowsPerPage = 10;
-    
-    let activeMitraFilter = { pengawas: 'Semua', dashboard: 'Semua', map: 'Semua' };
-    let activeChartFilter = { type: null, value: null, statusCheck: null }; 
+    const SESSION_TOKEN_KEY = "gradebox_session_token";
+    const SESSION_META_KEY = "gradebox_session_meta";
     const OFFLINE_KEY = "gradebox_offline_data";
     const MASTER_SURVEYOR_KEY = "gradebox_master_surveyor";
+    const TODAY_CACHE_KEY = "gradebox_today_cache";
+    const LEGACY_AUTH_KEY = "gradebox_auth";
+
+    // Interval revalidasi diam-diam ke server (non-blocking). 1 jam; dapat dinaikkan sesuai kebutuhan.
+    const SESSION_REVALIDATE_INTERVAL_MS = 60 * 60 * 1000;
+
+    let currentUser = null; // { id, user, mitra, level } — hanya untuk UI; otorisasi wajib di server
+    let materialChartInst = null, areaChartInst = null, timeChartInst = null, mapInstance = null, mapMarkersLayer = null;
+    let globalTableData = [], globalTodayPlanData = [], allSurveyors = [], activeRecordId = null;
+    let globalPlanData = [];
+    let currentDashboardData = [];
+    let currentMgmtData = [];
+    let isRevalidating = false;
+    let isForcingRelogin = false;
+
+    let mgmtCurrentPage = 1;
+    const mgmtRowsPerPage = 10;
+
+    let activeMitraFilter = { pengawas: 'Semua', dashboard: 'Semua', map: 'Semua' };
+    let activeChartFilter = { type: null, value: null, statusCheck: null };
+
+    /* ==================== SECURITY, SESSION & API HELPERS ==================== */
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, function(ch) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+      });
+    }
+
+    function isSafeHttpUrl(url) {
+      if (!url || typeof url !== 'string') return false;
+      try {
+        const parsed = new URL(url.trim());
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function isApiSuccess(res) {
+      return Boolean(res && (res.ok === true || res.status === 'success'));
+    }
+
+    function isNetworkFailure(err) {
+      if (!navigator.onLine) return true;
+      if (!err) return false;
+      return err.name === 'AbortError' || err instanceof TypeError;
+    }
+
+    function todayLocalYmd() {
+      const d = new Date();
+      const pad = function(n) { return n < 10 ? '0' + n : String(n); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+
+    function getSessionToken() {
+      try { return localStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch (e) { return ''; }
+    }
+
+    function getSessionMeta() {
+      try {
+        const raw = localStorage.getItem(SESSION_META_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function getEstimatedServerNow(meta) {
+      const offset = (meta && Number.isFinite(Number(meta.serverOffsetMs))) ? Number(meta.serverOffsetMs) : 0;
+      return Date.now() + offset;
+    }
+
+    function isLocalSessionValid(meta) {
+      if (!meta || !meta.profile || !meta.profile.user) return false;
+      const expiresAt = Number(meta.expiresAt || 0);
+      if (!expiresAt) return false;
+      return getEstimatedServerNow(meta) < expiresAt;
+    }
+
+    function shouldRevalidateInBackground(meta) {
+      if (!navigator.onLine || !meta) return false;
+      const lastVerified = Number(meta.lastVerifiedAt || 0);
+      return (Date.now() - lastVerified) >= SESSION_REVALIDATE_INTERVAL_MS;
+    }
+
+    function saveSession(token, profile, expiresAt, serverTime) {
+      const prevMeta = getSessionMeta();
+      const sameToken = Boolean(prevMeta && getSessionToken() === String(token));
+      const now = Date.now();
+      const hasServerTime = Number.isFinite(Number(serverTime)) && Number(serverTime) > 0;
+      const serverOffsetMs = hasServerTime
+        ? (Number(serverTime) - now)
+        : (sameToken && Number.isFinite(Number(prevMeta.serverOffsetMs)) ? Number(prevMeta.serverOffsetMs) : 0);
+      const resolvedExpiresAt = Number(expiresAt || (sameToken ? prevMeta.expiresAt : 0) || 0);
+
+      localStorage.setItem(SESSION_TOKEN_KEY, String(token));
+      localStorage.setItem(SESSION_META_KEY, JSON.stringify({
+        expiresAt: resolvedExpiresAt,
+        lastVerifiedAt: now,
+        serverOffsetMs: serverOffsetMs,
+        profile: {
+          id: String(profile.id || ''),
+          user: String(profile.user || ''),
+          mitra: String(profile.mitra || ''),
+          level: String(profile.level || '')
+        }
+      }));
+      updateHomeSessionStatus();
+    }
+
+    function touchSessionVerified(expectedToken, serverTime) {
+      if (!expectedToken || getSessionToken() !== expectedToken) return;
+      const meta = getSessionMeta();
+      if (!meta) return;
+      const now = Date.now();
+      meta.lastVerifiedAt = now;
+      if (Number.isFinite(Number(serverTime)) && Number(serverTime) > 0) {
+        meta.serverOffsetMs = Number(serverTime) - now;
+      }
+      try { localStorage.setItem(SESSION_META_KEY, JSON.stringify(meta)); } catch (e) {}
+    }
+
+    function clearLocalSession() {
+      try {
+        localStorage.removeItem(SESSION_TOKEN_KEY);
+        localStorage.removeItem(SESSION_META_KEY);
+        localStorage.removeItem(LEGACY_AUTH_KEY);
+        localStorage.removeItem(TODAY_CACHE_KEY);
+        localStorage.removeItem(MASTER_SURVEYOR_KEY);
+      } catch (e) {}
+      currentUser = null;
+    }
+
+    function clearSensitiveMemory() {
+      globalTableData = [];
+      globalTodayPlanData = [];
+      globalPlanData = [];
+      currentDashboardData = [];
+      currentMgmtData = [];
+      allSurveyors = [];
+      activeRecordId = null;
+
+      ['pengawasTableBody', 'dashboardTableBody', 'planTableBody', 'mgmtTableHead', 'mgmtTableBody', 'mgmtPagination'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = '';
+      });
+      if (mapMarkersLayer && mapInstance) {
+        mapInstance.removeLayer(mapMarkersLayer);
+        mapMarkersLayer = null;
+      }
+      if (materialChartInst) { materialChartInst.destroy(); materialChartInst = null; }
+      if (areaChartInst) { areaChartInst.destroy(); areaChartInst = null; }
+      if (timeChartInst) { timeChartInst.destroy(); timeChartInst = null; }
+
+      const uiInfo = document.getElementById('userInfoDisplay');
+      if (uiInfo) { uiInfo.classList.add('hidden'); uiInfo.textContent = ''; }
+      const hs = document.getElementById('homeSessionStatus');
+      if (hs) hs.textContent = '';
+      ['deskChangePassBtn', 'deskLogoutBtn'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+    }
+
+    function isSuperUser(user) {
+      if (!user) return false;
+      const lvl = String(user.level || '').trim().toLowerCase();
+      const mitra = String(user.mitra || '').trim().toLowerCase();
+      const uname = String(user.user || '').trim().toLowerCase();
+      return lvl === 'admin' || mitra === 'adaro' || mitra === 'all' || uname === 'user_adaro';
+    }
+
+    function isPengawasRole(user) {
+      if (!user) return false;
+      const lvl = String(user.level || '').trim().toLowerCase();
+      return lvl === 'pengawas' || isSuperUser(user);
+    }
+
+    function isSurveyorRole(user) {
+      if (!user) return false;
+      return String(user.level || '').trim().toLowerCase() === 'surveyor';
+    }
+
+    function normalizeMitraForWrite(user) {
+      if (!user) return '';
+      if (isSuperUser(user)) {
+        const m = String(user.mitra || '').trim();
+        return (!m || m.toLowerCase() === 'adaro' || m.toLowerCase() === 'all') ? 'Adaro' : m;
+      }
+      return String(user.mitra || '');
+    }
+
+    function sameMitra(a, b) {
+      return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+    }
+
+    function ensureMitraOption(mitraValue) {
+      const sel = document.getElementById('mitra_kerja');
+      if (!sel || !mitraValue) return;
+      const exists = Array.from(sel.options).some(function(o) { return o.value === mitraValue; });
+      if (!exists) {
+        const opt = document.createElement('option');
+        opt.value = mitraValue;
+        opt.textContent = mitraValue;
+        sel.appendChild(opt);
+      }
+      sel.value = mitraValue;
+    }
+
+    function showAuthCheckingUI(isChecking) {
+      document.getElementById('authCheckingState').classList.toggle('hidden', !isChecking);
+      document.getElementById('loginForm').classList.toggle('hidden', isChecking);
+    }
+
+    function showLoginOverlay() {
+      ['modalDetails', 'modalPlan', 'modalMgmt', 'modalChangePass'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.classList.add('hidden');
+      });
+      closeMobileMenu();
+      showAuthCheckingUI(false);
+      document.getElementById('login-section').classList.remove('hidden');
+      document.body.classList.add('no-scroll');
+      checkNetworkStatus();
+    }
+
+    function forceRelogin(message) {
+      if (isForcingRelogin) return;
+      isForcingRelogin = true;
+      clearLocalSession();
+      clearSensitiveMemory();
+      document.getElementById('login_pass').value = '';
+      showLoginOverlay();
+      if (message) {
+        Swal.fire('Sesi Berakhir', message, 'warning').finally(function() { isForcingRelogin = false; });
+      } else {
+        isForcingRelogin = false;
+      }
+    }
+
+    function updateHomeSessionStatus() {
+      const el = document.getElementById('homeSessionStatus');
+      if (!el) return;
+      const meta = getSessionMeta();
+      if (!meta || !meta.expiresAt) { el.textContent = ''; return; }
+      const exp = new Date(Number(meta.expiresAt));
+      const pad = function(n) { return n < 10 ? '0' + n : String(n); };
+      const expStr = exp.getFullYear() + '-' + pad(exp.getMonth() + 1) + '-' + pad(exp.getDate()) + ' ' + pad(exp.getHours()) + ':' + pad(exp.getMinutes());
+      el.textContent = 'Sesi aktif (' + (currentUser ? currentUser.level : '') + ') • berlaku s.d. ' + expStr;
+    }
+
+    async function callApi(action, payload = {}, options = {}) {
+      const skipAuth = Boolean(options.skipAuth);
+      const timeoutMs = Number(options.timeoutMs || 25000);
+      const token = skipAuth ? '' : getSessionToken();
+
+      if (!skipAuth && !token) {
+        return { ok: false, status: 'error', code: 'UNAUTHORIZED', message: 'Sesi tidak ditemukan. Silakan login kembali.' };
+      }
+
+      const bodyObj = Object.assign({ action: action }, payload);
+      if (!skipAuth) bodyObj.token = token;
+
+      const controller = new AbortController();
+      const timer = setTimeout(function() { controller.abort(); }, timeoutMs);
+
+      let response;
+      try {
+        response = await fetch(GAS_API_URL, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(bodyObj),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (!response.ok) {
+        throw new Error('Server merespons status HTTP ' + response.status);
+      }
+
+      const data = await response.json();
+      const stillSameSession = skipAuth || (token === getSessionToken());
+
+      if (!skipAuth && action !== 'login' && action !== 'logout' && data && data.code === 'UNAUTHORIZED') {
+        if (stillSameSession) {
+          forceRelogin(data.message || 'Sesi tidak valid atau sudah berakhir. Silakan login kembali.');
+        }
+      } else if (!skipAuth && action !== 'logout' && action !== 'changePassword' && isApiSuccess(data) && stillSameSession) {
+        touchSessionVerified(token, data.serverTime);
+      }
+      return data;
+    }
+
+    function togglePasswordVisibility(inputId, iconId) {
+      const input = document.getElementById(inputId);
+      const icon = document.getElementById(iconId);
+      if (!input || !icon) return;
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'ph ph-eye-slash text-lg';
+      } else {
+        input.type = 'password';
+        icon.className = 'ph ph-eye text-lg';
+      }
+    }
+
+    /* ==================== CACHE DATA HARIAN (OFFLINE) ==================== */
+
+    function saveTodayCache(tableData, planData, expectedToken) {
+      if (!currentUser || (expectedToken && getSessionToken() !== expectedToken)) return;
+      try {
+        localStorage.setItem(TODAY_CACHE_KEY, JSON.stringify({
+          user: currentUser.user,
+          mitra: currentUser.mitra,
+          date: todayLocalYmd(),
+          savedAt: Date.now(),
+          tableData: Array.isArray(tableData) ? tableData : [],
+          planData: Array.isArray(planData) ? planData : []
+        }));
+      } catch (e) {}
+    }
+
+    function loadTodayCache() {
+      if (!currentUser) return false;
+      try {
+        const raw = localStorage.getItem(TODAY_CACHE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed.user !== currentUser.user || parsed.mitra !== currentUser.mitra) return false;
+        if (parsed.date !== todayLocalYmd()) return false;
+        globalTableData = Array.isArray(parsed.tableData) ? parsed.tableData : [];
+        globalTodayPlanData = Array.isArray(parsed.planData) ? parsed.planData : [];
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    /* ==================== SERVICE WORKER & PWA ==================== */
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', function() {
@@ -411,17 +806,27 @@
             const newWorker = reg.installing;
             newWorker.addEventListener('statechange', function() {
               if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                Swal.fire({ title: 'Update Aplikasi Tersedia!', text: 'Sistem menemukan pembaruan kode terbaru. Muat ulang aplikasi sekarang?', icon: 'info', showCancelButton: true, confirmButtonText: '<i class="ph ph-arrows-clockwise"></i> Muat Ulang', cancelButtonText: 'Nanti' }).then(function(result) { if (result.isConfirmed) { window.location.reload(); } });
+                Swal.fire({
+                  title: 'Update Aplikasi Tersedia!',
+                  text: 'Sistem menemukan pembaruan kode terbaru. Muat ulang aplikasi sekarang?',
+                  icon: 'info',
+                  showCancelButton: true,
+                  confirmButtonText: '<i class="ph ph-arrows-clockwise"></i> Muat Ulang',
+                  cancelButtonText: 'Nanti'
+                }).then(function(result) {
+                  if (result.isConfirmed) window.location.reload();
+                });
               }
             });
           });
-        }).catch(function(err) {});
+        }).catch(function() {});
       });
     }
 
     let deferredPrompt;
     window.addEventListener('beforeinstallprompt', function(e) {
-      e.preventDefault(); deferredPrompt = e;
+      e.preventDefault();
+      deferredPrompt = e;
       const installBtn = document.getElementById('installAppBtn');
       if (installBtn) { installBtn.classList.remove('hidden'); installBtn.classList.add('block'); }
     });
@@ -430,75 +835,303 @@
       if (!deferredPrompt) return;
       deferredPrompt.prompt();
       deferredPrompt.userChoice.then(function(choiceResult) {
-        if (choiceResult.outcome === 'accepted') { document.getElementById('installAppBtn').classList.add('hidden'); }
+        if (choiceResult.outcome === 'accepted') document.getElementById('installAppBtn').classList.add('hidden');
         deferredPrompt = null;
+      });
+    }
+
+    /* ==================== MEDIA & KOMPRESI FOTO ==================== */
+
+    function toBase64(file) {
+      return new Promise(function(resolve, reject) {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = function() { resolve(reader.result.split(',')[1]); };
+        reader.onerror = function(e) { reject(e); };
+      });
+    }
+
+    function readPhotoAsBase64(file, maxDim = 1280, quality = 0.72) {
+      return new Promise(function(resolve, reject) {
+        const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+        const rawMime = String(file.type || 'image/jpeg').toLowerCase();
+
+        const fallbackRaw = function() {
+          toBase64(file).then(function(b64) {
+            resolve({ base64: b64, mime: rawMime || 'image/jpeg' });
+          }).catch(reject);
+        };
+
+        if (!rawMime.startsWith('image/') || rawMime === 'image/gif') {
+          fallbackRaw();
+          return;
+        }
+
+        const imgUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function() {
+          try {
+            URL.revokeObjectURL(imgUrl);
+            let w = img.naturalWidth || img.width;
+            let h = img.naturalHeight || img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+              else { w = Math.round((w * maxDim) / h); h = maxDim; }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) { fallbackRaw(); return; }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+
+            const dataUrl = canvas.toDataURL('image/jpeg', quality);
+            const compressedB64 = dataUrl.split(',')[1];
+            if (compressedB64 && (compressedB64.length * 0.75 < file.size || file.size > 400 * 1024 || !allowedMimes.includes(rawMime))) {
+              resolve({ base64: compressedB64, mime: 'image/jpeg' });
+            } else {
+              fallbackRaw();
+            }
+          } catch (e) {
+            fallbackRaw();
+          }
+        };
+        img.onerror = function() {
+          URL.revokeObjectURL(imgUrl);
+          fallbackRaw();
+        };
+        img.src = imgUrl;
       });
     }
 
     function triggerCamera() { const f = document.getElementById('photoInput'); f.setAttribute('capture', 'environment'); f.click(); }
     function triggerGallery() { const f = document.getElementById('photoInput'); f.removeAttribute('capture'); f.click(); }
-    function showFileName() {
-      const f = document.getElementById('photoInput'); const d = document.getElementById('photoFileName');
-      if (f.files.length > 0) d.innerHTML = '<span class="text-theme2 font-bold"><i class="ph ph-check-circle"></i> Foto Siap:</span> ' + f.files[0].name;
-      else d.textContent = "Belum ada foto yang dipilih.";
+
+    function renderSelectedFileName(inputId, targetId, emptyText) {
+      const f = document.getElementById(inputId);
+      const d = document.getElementById(targetId);
+      d.textContent = '';
+      if (f.files.length > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'text-theme2 font-bold';
+        badge.innerHTML = '<i class="ph ph-check-circle"></i> Foto Siap: ';
+        d.appendChild(badge);
+        d.appendChild(document.createTextNode(f.files[0].name));
+      } else {
+        d.textContent = emptyText;
+      }
     }
+    function showFileName() { renderSelectedFileName('photoInput', 'photoFileName', 'Belum ada foto yang dipilih.'); }
 
     function triggerModalCamera() { const f = document.getElementById('modal_photoInput'); f.setAttribute('capture', 'environment'); f.click(); }
     function triggerModalGallery() { const f = document.getElementById('modal_photoInput'); f.removeAttribute('capture'); f.click(); }
-    function showModalFileName() {
-      const f = document.getElementById('modal_photoInput'); const d = document.getElementById('modal_photoFileName');
-      if (f.files.length > 0) d.innerHTML = '<span class="text-theme2 font-bold"><i class="ph ph-check-circle"></i> Foto Siap:</span> ' + f.files[0].name;
-      else d.textContent = "Belum ada foto verifikasi.";
-    }
+    function showModalFileName() { renderSelectedFileName('modal_photoInput', 'modal_photoFileName', 'Belum ada foto verifikasi.'); }
 
     function toggleMaterial() {
       const area = document.querySelector('input[name="area_kerja"]:checked');
-      if(area && area.value === 'Disposal (Dumping)') { document.getElementById('wrap_mat_coal').style.display = 'none'; document.getElementById('mat_ob').checked = true; } 
-      else { document.getElementById('wrap_mat_coal').style.display = 'inline-flex'; }
+      if (area && area.value === 'Disposal (Dumping)') {
+        document.getElementById('wrap_mat_coal').style.display = 'none';
+        document.getElementById('mat_ob').checked = true;
+      } else {
+        document.getElementById('wrap_mat_coal').style.display = 'inline-flex';
+      }
     }
 
     function getMarkerHtmlStyle(color) { return 'background-color:' + color + '; width:16px; height:16px; border-radius:50%; border:2px solid #FFFFFF; box-shadow:0 2px 5px rgba(0,0,0,0.5);'; }
     function getDynamicIcon(area, material) {
-        let color = '#e36414'; 
-        if (area === 'Pit (Loading)') color = (material === 'Coal') ? '#22577a' : '#80ed99';
-        return L.divIcon({ html: '<div style="' + getMarkerHtmlStyle(color) + '"></div>', className: '', iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -8] });
+      let color = '#e36414';
+      if (area === 'Pit (Loading)') color = (material === 'Coal') ? '#22577a' : '#80ed99';
+      return L.divIcon({ html: '<div style="' + getMarkerHtmlStyle(color) + '"></div>', className: '', iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -8] });
     }
 
+    /* ==================== INIT & EVENT DELEGATION ==================== */
+
     document.addEventListener("DOMContentLoaded", function() {
-      window.addEventListener('online', checkNetworkStatus);
+      try { localStorage.removeItem(LEGACY_AUTH_KEY); } catch (e) {}
+
+      window.addEventListener('online', function() {
+        checkNetworkStatus();
+        if (currentUser) revalidateSessionOnline(false);
+      });
       window.addEventListener('offline', checkNetworkStatus);
+      window.addEventListener('storage', function(ev) {
+        if (ev.key === SESSION_TOKEN_KEY && !ev.newValue && currentUser) {
+          clearSensitiveMemory();
+          currentUser = null;
+          showLoginOverlay();
+        }
+      });
+      document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible' && currentUser && navigator.onLine) {
+          revalidateSessionOnline(false);
+        }
+      });
       checkNetworkStatus();
 
-      const today = new Date(); const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
-      document.getElementById('mgmt_start').value = yesterday.toISOString().split('T')[0]; document.getElementById('mgmt_end').value = today.toISOString().split('T')[0];
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      document.getElementById('mgmt_start').value = yesterday.toISOString().split('T')[0];
+      document.getElementById('mgmt_end').value = today.toISOString().split('T')[0];
 
-      const savedAuth = localStorage.getItem('gradebox_auth');
-      if (savedAuth) {
-         currentUser = JSON.parse(savedAuth);
-         document.getElementById('login-section').classList.add('hidden'); 
-         document.body.classList.remove('no-scroll');
-         setupUserEnvironment();
-      }
+      document.getElementById('pengawasTableBody').addEventListener('click', function(e) {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        if (btn.dataset.action === 'details') openDetails(btn.dataset.id);
+        else if (btn.dataset.action === 'delete') confirmDelete(btn.dataset.id, btn.dataset.sheet || 'Data');
+      });
+
+      document.getElementById('planTableBody').addEventListener('click', function(e) {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        if (btn.dataset.action === 'edit-plan') editPlan(btn.dataset.id);
+        else if (btn.dataset.action === 'delete') confirmDelete(btn.dataset.id, 'Plan');
+      });
+
+      document.getElementById('mgmtTableBody').addEventListener('click', function(e) {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        if (btn.dataset.action === 'delete') confirmDelete(btn.dataset.id, btn.dataset.sheet);
+      });
+
+      restoreSessionOnLoad();
     });
 
     function setDefaultDatetime() {
-      const now = new Date(); now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-      const el = document.getElementById('waktu_survey'); if (el) el.value = now.toISOString().slice(0, 16);
+      const now = new Date();
+      now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+      const el = document.getElementById('waktu_survey');
+      if (el) el.value = now.toISOString().slice(0, 16);
     }
 
-    function handleLogin(e) {
+    /* ==================== AUTH FLOW (OFFLINE-FIRST) ==================== */
+
+    function restoreSessionOnLoad() {
+      const token = getSessionToken();
+      const meta = getSessionMeta();
+
+      if (!token || !meta || !meta.profile) {
+        clearLocalSession();
+        showLoginOverlay();
+        return;
+      }
+
+      if (!isLocalSessionValid(meta)) {
+        clearLocalSession();
+        showLoginOverlay();
+        Swal.fire('Sesi Berakhir', 'Masa berlaku sesi Anda telah habis. Hubungkan ke internet untuk login kembali.', 'info');
+        return;
+      }
+
+      // Langsung masuk dari sesi lokal tanpa blocking spinner / cek server
+      currentUser = meta.profile;
+      showAuthCheckingUI(false);
+      document.getElementById('login-section').classList.add('hidden');
+      document.body.classList.remove('no-scroll');
+      setupUserEnvironment();
+
+      // Revalidasi diam-diam bila online dan sudah melewati interval (jeda 1,5 dtk agar tidak balapan dengan getTodayData)
+      if (shouldRevalidateInBackground(meta)) {
+        setTimeout(function() { revalidateSessionOnline(false); }, 1500);
+      }
+    }
+
+    async function revalidateSessionOnline(force = false) {
+      if (isRevalidating || !navigator.onLine) return;
+      const requestToken = getSessionToken();
+      const meta = getSessionMeta();
+      if (!requestToken || !meta) return;
+      if (!force && !shouldRevalidateInBackground(meta)) return;
+
+      isRevalidating = true;
+      try {
+        const res = await callApi('me', {}, { timeoutMs: 10000 });
+        if (getSessionToken() !== requestToken) return;
+        if (isApiSuccess(res) && res.profile) {
+          const prevRole = currentUser ? (currentUser.level + '|' + currentUser.mitra) : '';
+          saveSession(requestToken, res.profile, res.expiresAt || meta.expiresAt || 0, res.serverTime);
+          currentUser = res.profile;
+          renderUserBadge();
+          // Jika admin mengubah level/mitra di server, sesuaikan ulang menu
+          if (prevRole && prevRole !== (res.profile.level + '|' + res.profile.mitra)) {
+            setupUserEnvironment();
+          }
+        }
+      } catch (e) {
+        // Offline / timeout / lie-fi: pertahankan sesi lokal agar kerja lapangan tidak terganggu
+      } finally {
+        isRevalidating = false;
+      }
+    }
+
+    async function handleLogin(e) {
       e.preventDefault();
-      const u = document.getElementById('login_user').value, p = document.getElementById('login_pass').value;
-      const userFound = USER_DB.find(function(x) { return x.user === u && x.pass === p; });
-      if (userFound) {
-        currentUser = userFound; localStorage.setItem('gradebox_auth', JSON.stringify(currentUser));
-        document.getElementById('login-section').classList.add('hidden'); document.body.classList.remove('no-scroll');
-        setupUserEnvironment();
-      } else { Swal.fire('Error', 'Username atau Password salah!', 'error'); }
+      if (!navigator.onLine) {
+        Swal.fire('Offline', 'Login pertama membutuhkan koneksi internet.', 'warning');
+        return;
+      }
+
+      const u = document.getElementById('login_user').value.trim();
+      const p = document.getElementById('login_pass').value; // Jangan trim password
+      if (!u || !p) {
+        Swal.fire('Perhatian', 'Username dan password wajib diisi.', 'warning');
+        return;
+      }
+
+      const btn = document.getElementById('loginSubmitBtn');
+      const btnText = document.getElementById('loginBtnText');
+      const btnSpinner = document.getElementById('loginBtnSpinner');
+      btn.disabled = true;
+      btnText.textContent = 'MEMVERIFIKASI...';
+      btnSpinner.classList.remove('hidden');
+
+      try {
+        const res = await callApi('login', { user: u, password: p }, { skipAuth: true, timeoutMs: 25000 });
+        if (isApiSuccess(res) && res.token && res.profile) {
+          saveSession(res.token, res.profile, res.expiresAt || 0, res.serverTime);
+          currentUser = res.profile;
+          document.getElementById('login_pass').value = '';
+          document.getElementById('login-section').classList.add('hidden');
+          document.body.classList.remove('no-scroll');
+          setupUserEnvironment();
+        } else {
+          document.getElementById('login_pass').value = '';
+          Swal.fire('Login Gagal', (res && res.message) ? res.message : 'Username atau password salah.', 'error');
+        }
+      } catch (err) {
+        const msg = err.name === 'AbortError'
+          ? 'Koneksi ke server terlalu lambat (timeout). Coba lagi.'
+          : 'Gagal menghubungi server autentikasi.';
+        Swal.fire('Error', msg, 'error');
+      } finally {
+        btn.disabled = false;
+        btnText.textContent = 'LOGIN';
+        btnSpinner.classList.add('hidden');
+      }
+    }
+
+    function renderUserBadge() {
+      const uiInfo = document.getElementById('userInfoDisplay');
+      if (!currentUser) {
+        uiInfo.classList.add('hidden');
+        uiInfo.textContent = '';
+        return;
+      }
+      uiInfo.textContent = '';
+      const icon = document.createElement('i');
+      icon.className = 'ph ph-user mr-1';
+      uiInfo.appendChild(icon);
+      uiInfo.appendChild(document.createTextNode(currentUser.user + ' | ' + currentUser.mitra));
+      uiInfo.classList.remove('hidden');
     }
 
     function setupUserEnvironment() {
-      const isSurv = currentUser.level === 'Surveyor', isPeng = currentUser.level === 'Pengawas';
+      const isSurv = isSurveyorRole(currentUser);
+      const isPeng = isPengawasRole(currentUser);
+      const superUser = isSuperUser(currentUser);
+
       document.getElementById('desk-tab-survey').style.display = isSurv ? 'block' : 'none';
       document.getElementById('mob-tab-survey').style.display = isSurv ? 'block' : 'none';
       document.getElementById('desk-tab-pengawas').style.display = isPeng ? 'block' : 'none';
@@ -507,58 +1140,215 @@
       document.getElementById('mob-tab-plan').style.display = isPeng ? 'block' : 'none';
       document.getElementById('desk-tab-management').style.display = isPeng ? 'block' : 'none';
       document.getElementById('mob-tab-management').style.display = isPeng ? 'block' : 'none';
-      
-      const uiInfo = document.getElementById('userInfoDisplay');
-      uiInfo.classList.remove('hidden'); uiInfo.innerHTML = '<i class="ph ph-user"></i> ' + currentUser.user + ' | ' + currentUser.mitra;
 
-      if (currentUser.user === 'user_adaro') {
-         activeMitraFilter = { pengawas: 'Semua', dashboard: 'Semua', map: 'Semua' };
-         if(document.getElementById('filter-container-pengawas')) document.getElementById('filter-container-pengawas').style.display = 'flex';
-         if(document.getElementById('filter-container-dashboard')) document.getElementById('filter-container-dashboard').style.display = 'flex';
-         if(document.getElementById('filter-container-map')) document.getElementById('filter-container-map').style.display = 'flex';
+      renderUserBadge();
+      updateHomeSessionStatus();
+      ['deskChangePassBtn', 'deskLogoutBtn'].forEach(function(id) {
+        document.getElementById(id).classList.remove('hidden');
+      });
+
+      if (superUser) {
+        activeMitraFilter = { pengawas: 'Semua', dashboard: 'Semua', map: 'Semua' };
+        ['pengawas', 'dashboard', 'map'].forEach(function(ctx) {
+          const fc = document.getElementById('filter-container-' + ctx);
+          if (fc) fc.style.display = 'flex';
+          updateMitraFilterButtonStyles('Semua', ctx);
+        });
       } else {
-         activeMitraFilter = { pengawas: currentUser.mitra, dashboard: currentUser.mitra, map: currentUser.mitra };
-         if(document.getElementById('filter-container-pengawas')) document.getElementById('filter-container-pengawas').style.display = 'none';
-         if(document.getElementById('filter-container-dashboard')) document.getElementById('filter-container-dashboard').style.display = 'none';
-         if(document.getElementById('filter-container-map')) document.getElementById('filter-container-map').style.display = 'none';
+        activeMitraFilter = { pengawas: currentUser.mitra, dashboard: currentUser.mitra, map: currentUser.mitra };
+        ['pengawas', 'dashboard', 'map'].forEach(function(ctx) {
+          const fc = document.getElementById('filter-container-' + ctx);
+          if (fc) fc.style.display = 'none';
+        });
       }
-      
-      if (isSurv) { document.getElementById('mitra_kerja').value = currentUser.mitra; setDefaultDatetime(); toggleMaterial(); }
-      
-      loadDropdowns(); updateOfflineUI();
-      if (isSurv) switchTab('survey'); else if (isPeng) switchTab('pengawas'); else switchTab('home');
+
+      if (isSurv) {
+        ensureMitraOption(currentUser.mitra);
+        setDefaultDatetime();
+        toggleMaterial();
+      }
+
+      loadDropdowns();
+      updateOfflineUI();
+      if (isSurv) switchTab('survey');
+      else if (isPeng) switchTab('pengawas');
+      else switchTab('home');
       fetchTodayData();
     }
 
-    function logout() {
-      currentUser = null; localStorage.removeItem('gradebox_auth'); 
-      document.getElementById('login_user').value = ''; document.getElementById('login_pass').value = '';
-      document.getElementById('login-section').classList.remove('hidden'); document.body.classList.add('no-scroll'); toggleMobileMenu();
+    async function logout() {
+      let savedOffline = [];
+      try { savedOffline = JSON.parse(localStorage.getItem(OFFLINE_KEY) || '[]'); } catch (e) {}
+      if (savedOffline.length > 0) {
+        const confirmRes = await Swal.fire({
+          title: 'Ada Data Offline Belum Tersinkron',
+          text: 'Terdapat ' + savedOffline.length + ' data offline tersimpan. Data tetap aman di perangkat, namun login berikutnya memerlukan internet. Tetap logout?',
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonText: 'Tetap Logout',
+          cancelButtonText: 'Batal'
+        });
+        if (!confirmRes.isConfirmed) return;
+      }
+
+      const token = getSessionToken();
+      try {
+        if (token && navigator.onLine) {
+          await callApi('logout', {}, { timeoutMs: 5000 });
+        }
+      } catch (e) {
+        // Tetap hapus sesi lokal meski offline
+      }
+
+      clearLocalSession();
+      clearSensitiveMemory();
+      document.getElementById('login_user').value = '';
+      document.getElementById('login_pass').value = '';
+      showLoginOverlay();
     }
+
+    function openChangePassModal() {
+      if (!currentUser) return;
+      document.getElementById('changePassForm').reset();
+      document.getElementById('modalChangePass').classList.remove('hidden');
+    }
+
+    function closeChangePassModal() {
+      document.getElementById('modalChangePass').classList.add('hidden');
+      document.getElementById('changePassForm').reset();
+    }
+
+    async function handleChangePassword(e) {
+      e.preventDefault();
+      if (!navigator.onLine) {
+        Swal.fire('Offline', 'Ganti password membutuhkan koneksi internet.', 'warning');
+        return;
+      }
+      const oldPassword = document.getElementById('cp_old').value;
+      const newPassword = document.getElementById('cp_new').value;
+      const confirmPassword = document.getElementById('cp_confirm').value;
+
+      if (newPassword.length < 8) {
+        Swal.fire('Perhatian', 'Password baru minimal 8 karakter.', 'warning');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        Swal.fire('Perhatian', 'Konfirmasi password baru tidak sama.', 'warning');
+        return;
+      }
+
+      const btn = document.getElementById('btnSavePass');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      try {
+        const res = await callApi('changePassword', { oldPassword: oldPassword, newPassword: newPassword });
+        if (isApiSuccess(res)) {
+          closeChangePassModal();
+          clearLocalSession();
+          clearSensitiveMemory();
+          showLoginOverlay();
+          Swal.fire('Berhasil', res.message || 'Password diubah. Silakan login kembali.', 'success');
+        } else if (res && res.code !== 'UNAUTHORIZED') {
+          Swal.fire('Gagal', res.message || 'Tidak dapat mengubah password.', 'error');
+        }
+      } catch (err) {
+        Swal.fire('Error', err.message || 'Gagal menghubungi server.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan Password';
+      }
+    }
+
+    /* ==================== NETWORK & OFFLINE SYNC ==================== */
 
     function checkNetworkStatus() {
-      if (navigator.onLine) { document.getElementById('offlineBanner').classList.add('hidden'); document.getElementById('offlineIndicatorMobile').classList.add('hidden'); } 
-      else { document.getElementById('offlineBanner').classList.remove('hidden'); document.getElementById('offlineIndicatorMobile').classList.remove('hidden'); }
+      const online = navigator.onLine;
+      document.getElementById('offlineBanner').classList.toggle('hidden', online);
+      document.getElementById('offlineIndicatorMobile').classList.toggle('hidden', online);
+      const loginNote = document.getElementById('loginOfflineNote');
+      if (loginNote) loginNote.classList.toggle('hidden', online);
     }
 
-    function saveOfflineData(dataObj) { let saved = JSON.parse(localStorage.getItem(OFFLINE_KEY)) || []; saved.push(dataObj); localStorage.setItem(OFFLINE_KEY, JSON.stringify(saved)); updateOfflineUI(); }
-    function updateOfflineUI() { let saved = JSON.parse(localStorage.getItem(OFFLINE_KEY)) || []; const banner = document.getElementById('syncBanner'); if (saved.length > 0) { banner.classList.remove('hidden'); document.getElementById('syncCount').textContent = saved.length; } else { banner.classList.add('hidden'); } }
+    function saveOfflineData(dataObj) {
+      let saved = [];
+      try { saved = JSON.parse(localStorage.getItem(OFFLINE_KEY)) || []; } catch (e) { saved = []; }
+      saved.push(dataObj);
+      try {
+        localStorage.setItem(OFFLINE_KEY, JSON.stringify(saved));
+      } catch (err) {
+        throw new Error('Memori lokal perangkat penuh (sering terjadi jika banyak foto tersimpan offline). Sinkronkan data yang ada atau kurangi ukuran foto.');
+      }
+      updateOfflineUI();
+    }
+
+    function updateOfflineUI() {
+      let saved = [];
+      try { saved = JSON.parse(localStorage.getItem(OFFLINE_KEY)) || []; } catch (e) { saved = []; }
+      const banner = document.getElementById('syncBanner');
+      if (saved.length > 0) {
+        banner.classList.remove('hidden');
+        document.getElementById('syncCount').textContent = saved.length;
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
 
     async function syncOfflineData() {
+      if (!currentUser) return;
       if (!navigator.onLine) { Swal.fire('Koneksi Terputus', 'Anda masih offline.', 'warning'); return; }
-      let saved = JSON.parse(localStorage.getItem(OFFLINE_KEY)) || []; if (saved.length === 0) return;
-      Swal.fire({ title: 'Sinkronisasi...', text: 'Memproses ' + saved.length + ' data ke server...', allowOutsideClick: false, didOpen: function() { Swal.showLoading(); } });
+
+      let saved = [];
+      try { saved = JSON.parse(localStorage.getItem(OFFLINE_KEY)) || []; } catch (e) { saved = []; }
+      if (saved.length === 0) return;
+
+      const toSync = saved.filter(function(item) { return !item.ownerUser || item.ownerUser === currentUser.user; });
+      const remaining = saved.filter(function(item) { return item.ownerUser && item.ownerUser !== currentUser.user; });
+
+      if (toSync.length === 0) {
+        Swal.fire('Info', 'Data offline tersimpan milik akun berbeda. Login dengan akun pembuat data untuk menyinkronkan.', 'info');
+        return;
+      }
+
+      Swal.fire({ title: 'Sinkronisasi...', text: 'Memproses ' + toSync.length + ' data ke server...', allowOutsideClick: false, didOpen: function() { Swal.showLoading(); } });
       try {
-        for (let i = 0; i < saved.length; i++) saved[i].generatedId = saved[i].offlineId.replace('OFF-', 'GBX-'); 
-        const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'processBatchOfflineData', data: saved }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-        const resJson = await res.json();
-        if(resJson.status === 'success') { localStorage.removeItem(OFFLINE_KEY); updateOfflineUI(); fetchTodayData(); Swal.fire('Sukses', 'Data tersinkronisasi.', 'success'); } else { Swal.fire('Error', resJson.message, 'error'); }
-      } catch (err) { Swal.fire('Error Sinkronisasi', err.message, 'error'); }
+        for (let i = 0; i < toSync.length; i++) {
+          if (!toSync[i].generatedId) {
+            toSync[i].generatedId = String(toSync[i].offlineId || ('OFF-' + Date.now() + '-' + i)).replace('OFF-', 'GBX-');
+          }
+        }
+        // Simpan generatedId ke localStorage terlebih dahulu agar retry tetap idempotent bila timeout
+        try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(remaining.concat(toSync))); } catch (e) {}
+
+        const resJson = await callApi('processBatchOfflineData', { data: toSync }, { timeoutMs: 60000 });
+        if (resJson && resJson.code === 'UNAUTHORIZED') return;
+
+        if (isApiSuccess(resJson)) {
+          if (remaining.length > 0) localStorage.setItem(OFFLINE_KEY, JSON.stringify(remaining));
+          else localStorage.removeItem(OFFLINE_KEY);
+          updateOfflineUI();
+          fetchTodayData();
+          Swal.fire('Sukses', 'Seluruh data (' + toSync.length + ') berhasil disinkronisasi.', 'success');
+        } else if (resJson && Array.isArray(resJson.data)) {
+          // Partial sync: buang yang sudah masuk server, pertahankan hanya yang gagal
+          const failedIds = new Set(resJson.data.filter(function(r) { return r.status !== 'Success'; }).map(function(r) { return String(r.id); }));
+          const stillFailed = toSync.filter(function(item) { return failedIds.has(String(item.offlineId)); });
+          const nextQueue = remaining.concat(stillFailed);
+          if (nextQueue.length > 0) localStorage.setItem(OFFLINE_KEY, JSON.stringify(nextQueue));
+          else localStorage.removeItem(OFFLINE_KEY);
+          updateOfflineUI();
+          fetchTodayData();
+          Swal.fire('Sinkronisasi Sebagian', resJson.message || (stillFailed.length + ' data gagal dikirim dan tetap disimpan.'), 'warning');
+        } else {
+          Swal.fire('Error', (resJson && resJson.message) ? resJson.message : 'Sinkronisasi gagal.', 'error');
+        }
+      } catch (err) {
+        Swal.fire('Error Sinkronisasi', err.message || 'Gagal menghubungi server.', 'error');
+      }
     }
 
-    function toBase64(file) { return new Promise(function(resolve, reject) { const reader = new FileReader(); reader.readAsDataURL(file); reader.onload = function() { resolve(reader.result.split(',')[1]); }; reader.onerror = function(e) { reject(e); }; }); }
     function toggleMobileMenu() { document.getElementById('mobile-menu').classList.toggle('hidden'); }
-    
+    function closeMobileMenu() { document.getElementById('mobile-menu').classList.add('hidden'); }
+
     function switchTab(tabId) {
       document.querySelectorAll('.tab-section').forEach(function(sec) { sec.classList.add('hidden'); });
       document.querySelectorAll('nav button').forEach(function(btn) { btn.classList.remove('nav-active'); });
@@ -567,32 +1357,48 @@
       if (document.getElementById('desk-tab-' + tabId)) document.getElementById('desk-tab-' + tabId).classList.add('nav-active');
       if (document.getElementById('mob-tab-' + tabId)) document.getElementById('mob-tab-' + tabId).classList.add('mobile-nav-active');
       const mainContainer = document.getElementById('mainContainer');
-      if (tabId === 'map') { 
-        mainContainer.classList.add('hidden'); document.body.classList.add('no-scroll'); 
-        setTimeout(function() { if (mapInstance) { mapInstance.invalidateSize(); if(mapMarkersLayer) { try { mapInstance.fitBounds(mapMarkersLayer.getBounds(), { padding: [50, 50] }); } catch(e){} } } }, 300); 
-      } else { 
-        mainContainer.classList.remove('hidden'); document.body.classList.remove('no-scroll'); 
+      if (tabId === 'map') {
+        mainContainer.classList.add('hidden');
+        document.body.classList.add('no-scroll');
+        setTimeout(function() {
+          if (mapInstance) {
+            mapInstance.invalidateSize();
+            if (mapMarkersLayer) { try { mapInstance.fitBounds(mapMarkersLayer.getBounds(), { padding: [50, 50] }); } catch (e) {} }
+          }
+        }, 300);
+      } else {
+        mainContainer.classList.remove('hidden');
+        document.body.classList.remove('no-scroll');
         if (tabId === 'plan') fetchPlanData();
         if (tabId === 'management') fetchManagementData();
       }
     }
 
+    /* ==================== MASTER & DROPDOWN ==================== */
+
     async function loadDropdowns(forceSync = false) {
       const cached = localStorage.getItem(MASTER_SURVEYOR_KEY);
-      if (cached && !forceSync) { allSurveyors = JSON.parse(cached); filterSurveyor(); } 
+      if (cached && !forceSync) {
+        try { allSurveyors = JSON.parse(cached); } catch (e) { allSurveyors = []; }
+        filterSurveyor();
+      }
       if (navigator.onLine && (forceSync || !cached)) {
-         try {
-           const res = await fetch(GAS_API_URL + "?action=getDropdownData", { redirect: "follow" });
-           const data = await res.json();
-           allSurveyors = data.surveyors || []; localStorage.setItem(MASTER_SURVEYOR_KEY, JSON.stringify(allSurveyors)); filterSurveyor();
-           if(forceSync) Swal.fire('Sukses', 'Master Surveyor berhasil diperbarui.', 'success');
-         } catch(e) { if(forceSync) Swal.fire('Gagal', 'Tidak dapat mengambil data master dari server.', 'error'); }
+        try {
+          const data = await callApi('getDropdownData', {}, { timeoutMs: 12000 });
+          if (!data || data.code === 'UNAUTHORIZED') return;
+          allSurveyors = data.surveyors || (data.data && data.data.surveyors) || [];
+          try { localStorage.setItem(MASTER_SURVEYOR_KEY, JSON.stringify(allSurveyors)); } catch (e) {}
+          filterSurveyor();
+          if (forceSync) Swal.fire('Sukses', 'Master Surveyor berhasil diperbarui.', 'success');
+        } catch (e) {
+          if (forceSync) Swal.fire('Gagal', 'Tidak dapat mengambil data master dari server.', 'error');
+        }
       }
     }
 
     function syncMasterDataManual() {
-      toggleMobileMenu();
-      if(!navigator.onLine) { Swal.fire('Koneksi Terputus', 'Anda sedang offline.', 'warning'); return; }
+      closeMobileMenu();
+      if (!navigator.onLine) { Swal.fire('Koneksi Terputus', 'Anda sedang offline.', 'warning'); return; }
       Swal.fire({ title: 'Menyinkronkan Data...', allowOutsideClick: false, didOpen: function() { Swal.showLoading(); } });
       loadDropdowns(true);
     }
@@ -600,488 +1406,893 @@
     function filterSurveyor() {
       const selectedMitra = currentUser ? currentUser.mitra : document.getElementById('mitra_kerja').value;
       const selSurveyor = document.getElementById('nama_surveyor');
-      selSurveyor.innerHTML = '<option value="">-- Pilih Surveyor --</option>';
-      if (selectedMitra && allSurveyors.length > 0) { allSurveyors.filter(function(s) { return s.mitra === selectedMitra; }).forEach(function(s) { selSurveyor.innerHTML += '<option value="' + s.nama + '">' + s.nama + '</option>'; }); }
-    }
-    
-    function setMitraFilter(mitra, context) {
-      activeMitraFilter[context] = mitra;
-      ['Semua', 'BUMA', 'SIS', 'PPA'].forEach(function(m) {
-        const btn = document.getElementById('flt-' + context + '-' + m);
-        if(btn){
-          if (m === mitra) { btn.classList.replace('bg-white', 'bg-theme2'); btn.classList.replace('text-theme1', 'text-white'); btn.classList.remove('border'); } 
-          else { btn.classList.replace('bg-theme2', 'bg-white'); btn.classList.replace('text-white', 'text-theme1'); btn.classList.add('border'); }
-        }
-      });
-      if (context === 'pengawas') renderPengawasTable();
-      if (context === 'dashboard') resetDashboardFilter(); 
-      if (context === 'map') computeAndRenderMap();
-    }
+      selSurveyor.textContent = '';
 
-    function convertToCSV(objArray) {
-        if(!objArray || objArray.length === 0) return '';
-        const array = typeof objArray != 'object' ? JSON.parse(objArray) : objArray;
-        let str = '';
-        const keys = Object.keys(array[0]).filter(k => k !== 'photo_url' && k !== 'photo_spv' && k !== '_row'); 
-        str += keys.join(',') + '\r\n';
-        for (let i = 0; i < array.length; i++) {
-            let line = '';
-            for (let index in keys) {
-                if (line != '') line += ',';
-                let value = array[i][keys[index]];
-                if (typeof value === 'string') {
-                    value = value.replace(/"/g, '""');
-                    if (value.search(/("|,|\n)/g) >= 0) value = '"' + value + '"';
-                }
-                line += value;
-            }
-            str += line + '\r\n';
-        }
-        return str;
-    }
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = '-- Pilih Surveyor --';
+      selSurveyor.appendChild(defOpt);
 
-    function triggerDownloadCSV(csvString, filename) {
-        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement("a");
-        const url = URL.createObjectURL(blob);
-        link.setAttribute("href", url); link.setAttribute("download", filename + ".csv"); link.style.visibility = 'hidden';
-        document.body.appendChild(link); link.click(); document.body.removeChild(link);
-    }
-
-    function downloadDashboardCSV() {
-        if(currentDashboardData.length === 0) { Swal.fire('Kosong', 'Tidak ada data untuk didownload', 'info'); return; }
-        triggerDownloadCSV(convertToCSV(currentDashboardData), 'Gradebox_Dashboard_Data_' + new Date().getTime());
-    }
-
-    function downloadMgmtCSV() {
-        if(currentMgmtData.length === 0) { Swal.fire('Kosong', 'Tidak ada data untuk didownload', 'info'); return; }
-        triggerDownloadCSV(convertToCSV(currentMgmtData), 'MasterData_' + document.getElementById('mgmtSelect').value + '_' + new Date().getTime());
-    }
-
-    function formatMockDate(d) {
-        const pad = (n) => n < 10 ? '0'+n : n;
-        return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-    }
-
-    async function fetchTodayData() {
-      if(!currentUser) return; 
-      if (navigator.onLine) {
-        try {
-          const res = await fetch(GAS_API_URL + "?action=getTodayData", { redirect: "follow" });
-          const data = await res.json();
-          globalTableData = data.tableData || []; 
-          globalTodayPlanData = data.planData || []; 
-          renderPengawasTable(); computeAndRenderDashboard(); computeAndRenderMap(); 
-        } catch(e) {}
-      } else { 
-        let mockDate1 = new Date(); mockDate1.setHours(8, 15, 0, 0);
-        let mockDate2 = new Date(); mockDate2.setHours(9, 30, 0, 0);
-        globalTableData = [
-          { id: '101', time: formatMockDate(mockDate1), surveyor: 'Andi', mitra: 'SIS', pengawas: 'Spv A', area: 'Pit (Loading)', material: 'Coal', nama_front: 'F1', grade: '2.5', lat: -2.161, lng: 115.582 },
-          { id: '102', time: formatMockDate(mockDate2), surveyor: 'Citra', mitra: 'BUMA', pengawas: '', area: 'Disposal (Dumping)', material: 'OB', nama_front: 'D1', grade: '1.2', lat: -2.155, lng: 115.590  }
-        ];
-        globalTodayPlanData = []; renderPengawasTable(); computeAndRenderDashboard(); computeAndRenderMap(); 
-      }
-    }
-
-    function renderPengawasTable() {
-      const tbody = document.getElementById('pengawasTableBody'); const empty = document.getElementById('pengawasEmpty'); tbody.innerHTML = '';
-      let filteredData = globalTableData;
-      if (activeMitraFilter.pengawas !== 'Semua') { filteredData = globalTableData.filter(function(r) { return r.mitra === activeMitraFilter.pengawas; }); }
-      if (filteredData.length === 0) { empty.classList.remove('hidden'); } else {
-        empty.classList.add('hidden');
-        filteredData.forEach(function(row) {
-          const badgeColor = row.pengawas ? "bg-theme4 text-theme1" : "bg-red-100 text-red-700";
-          // DITAMBAHKAN: Data "Nama Front" dirender pada elemen td baru.
-          tbody.innerHTML += '<tr class="hover:bg-gray-50 transition"><td class="p-4 text-gray-500 font-mono text-xs max-w-[120px] truncate" title="'+row.time+'">' + row.time + '</td><td class="p-4 font-mono font-medium text-theme2">' + row.id + '</td><td class="p-4 text-theme1 font-semibold">' + row.surveyor + ' <br><span class="text-xs text-gray-400 font-mono font-normal">Mitra: ' + row.mitra + '</span></td><td class="p-4 text-gray-600 text-xs font-semibold">' + row.area + ' <br><span class="text-gray-400 font-normal">' + row.material + '</span></td><td class="p-4 text-theme2 font-semibold text-sm">' + (row.nama_front || "-") + '</td><td class="p-4"><span class="px-2 py-1 ' + badgeColor + ' rounded text-xs font-bold shadow-sm">' + (row.pengawas || "Belum Diperiksa") + '</span></td><td class="p-4 text-center space-x-2"><button onclick="openDetails(\'' + row.id + '\')" class="p-2 bg-theme5 bg-opacity-30 text-theme1 hover:bg-theme4 rounded-lg"><i class="ph-fill ph-eye text-xl"></i></button><button onclick="confirmDelete(\'' + row.id + '\', \'Data\')" class="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg"><i class="ph-fill ph-trash text-xl"></i></button></td></tr>';
+      if (selectedMitra && allSurveyors.length > 0) {
+        allSurveyors.filter(function(s) { return sameMitra(s.mitra, selectedMitra); }).forEach(function(s) {
+          const opt = document.createElement('option');
+          opt.value = String(s.nama || '');
+          opt.textContent = String(s.nama || '');
+          selSurveyor.appendChild(opt);
         });
       }
     }
 
-    function openDetails(id) {
-      const rec = globalTableData.find(function(x) { return x.id === id; }); if(!rec) return; activeRecordId = id;
-      document.getElementById('mdl_title').innerHTML = '<i class="ph ph-list-magnifying-glass mr-2 text-theme4"></i>Detail Data <span class="text-theme4 ml-2 text-sm font-mono">' + rec.id + '</span>';
-      document.getElementById('mdl_waktu').textContent = rec.time + ' | ' + rec.surveyor; document.getElementById('mdl_area').textContent = rec.area + ' | ' + rec.material; document.getElementById('mdl_front').textContent = rec.nama_front; 
-      
-      const photoContainer = document.getElementById('mdl_photo_container');
-      if (rec.photo_url && rec.photo_url !== 'No Photo' && rec.photo_url.startsWith('http')) {
-        photoContainer.innerHTML = '<img src="' + rec.photo_url + '" class="rounded border border-gray-200 w-full max-h-[250px] object-cover cursor-pointer hover:opacity-90 mb-2" onclick="window.open(\'' + rec.photo_url + '\', \'_blank\')"><a href="' + rec.photo_url + '" target="_blank" class="text-theme2 font-semibold hover:underline flex justify-center text-xs"><i class="ph ph-arrow-square-out mr-1"></i> Buka Gambar Full</a>';
-      } else { photoContainer.innerHTML = '<span class="text-gray-400 text-sm italic">Tidak ada foto / Gagal Upload</span>'; }
+    function updateMitraFilterButtonStyles(mitra, context) {
+      ['Semua', 'BUMA', 'SIS', 'PPA'].forEach(function(m) {
+        const btn = document.getElementById('flt-' + context + '-' + m);
+        if (btn) {
+          if (m === mitra) {
+            btn.classList.replace('bg-white', 'bg-theme2');
+            btn.classList.replace('text-theme1', 'text-white');
+            btn.classList.remove('border');
+          } else {
+            btn.classList.replace('bg-theme2', 'bg-white');
+            btn.classList.replace('text-white', 'text-theme1');
+            btn.classList.add('border');
+          }
+        }
+      });
+    }
 
-      const photoSpvContainer = document.getElementById('mdl_photo_spv_container'); 
-      const photoSpvWrapper = document.getElementById('mdl_photo_spv_wrapper');
-      
-      if (rec.photo_spv && rec.photo_spv !== 'No Photo' && rec.photo_spv.startsWith('http')) {
-        photoSpvWrapper.style.display = 'block';
-        photoSpvContainer.innerHTML = '<img src="' + rec.photo_spv + '" class="rounded border border-gray-200 w-full max-h-[250px] object-cover cursor-pointer hover:opacity-90 mb-2" onclick="window.open(\'' + rec.photo_spv + '\', \'_blank\')"><a href="' + rec.photo_spv + '" target="_blank" class="text-theme2 font-semibold hover:underline flex justify-center text-xs"><i class="ph ph-arrow-square-out mr-1"></i> Buka Gambar Full</a>';
-      } else { 
-        photoSpvWrapper.style.display = 'none'; 
-        photoSpvContainer.innerHTML = ''; 
+    function setMitraFilter(mitra, context) {
+      activeMitraFilter[context] = mitra;
+      updateMitraFilterButtonStyles(mitra, context);
+      if (context === 'pengawas') renderPengawasTable();
+      if (context === 'dashboard') resetDashboardFilter();
+      if (context === 'map') computeAndRenderMap();
+    }
+
+    /* ==================== CSV EXPORT ==================== */
+
+    function neutralizeCsvCell(raw) {
+      let value = (raw === null || raw === undefined) ? '' : String(raw);
+      if (value && /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?(\s*,\s*-?\d+(\.\d+)?)?$/.test(value.trim())) {
+        value = "'" + value;
       }
+      value = value.replace(/"/g, '""');
+      if (value.search(/("|,|\n|\r)/g) >= 0) value = '"' + value + '"';
+      return value;
+    }
 
-      document.getElementById('mdl_e').textContent = rec.easting; 
-      document.getElementById('mdl_n').textContent = rec.northing; 
-      document.getElementById('mdl_act').textContent = rec.actual_level; 
-      document.getElementById('mdl_tinggi').textContent = rec.tinggi_benang; 
-      document.getElementById('mdl_trg').textContent = rec.target_rl; 
-      document.getElementById('mdl_rl').textContent = rec.rl_design; 
-      document.getElementById('mdl_grd').textContent = rec.grade; 
-      document.getElementById('modal_pengawas_input').value = rec.pengawas || "";
-      
-      const showPengawas = (currentUser && (currentUser.level === 'Pengawas' || currentUser.user === 'user_adaro')) ? 'block' : 'none';
-      const showBtn = (currentUser && (currentUser.level === 'Pengawas' || currentUser.user === 'user_adaro')) ? 'flex' : 'none';
-      document.getElementById('pengawas_input_container').style.display = showPengawas; 
-      document.getElementById('btnSavePengawas').style.display = showBtn;
-      document.getElementById('modalDetails').classList.remove('hidden'); 
+    function convertToCSV(objArray) {
+      if (!objArray || objArray.length === 0) return '';
+      const array = typeof objArray !== 'object' ? JSON.parse(objArray) : objArray;
+      const keys = Object.keys(array[0]).filter(function(k) {
+        const kl = k.toLowerCase();
+        return k !== 'photo_url' && k !== 'photo_spv' && k !== '_row' && kl !== 'password' && kl !== 'token_hash';
+      });
+      let str = keys.map(neutralizeCsvCell).join(',') + '\r\n';
+      for (let i = 0; i < array.length; i++) {
+        str += keys.map(function(k) { return neutralizeCsvCell(array[i][k]); }).join(',') + '\r\n';
+      }
+      return str;
+    }
+
+    function triggerDownloadCSV(csvString, filename) {
+      const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.setAttribute('href', url);
+      link.setAttribute('download', filename + '.csv');
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadDashboardCSV() {
+      if (currentDashboardData.length === 0) { Swal.fire('Kosong', 'Tidak ada data untuk didownload', 'info'); return; }
+      triggerDownloadCSV(convertToCSV(currentDashboardData), 'Gradebox_Dashboard_Data_' + Date.now());
+    }
+
+    function downloadMgmtCSV() {
+      if (currentMgmtData.length === 0) { Swal.fire('Kosong', 'Tidak ada data untuk didownload', 'info'); return; }
+      triggerDownloadCSV(convertToCSV(currentMgmtData), 'MasterData_' + document.getElementById('mgmtSelect').value + '_' + Date.now());
+    }
+
+    /* ==================== DATA HARI INI & PENGAWAS ==================== */
+
+    async function fetchTodayData() {
+      if (!currentUser) return;
+      const reqToken = getSessionToken();
+
+      // Cache-first agar tampilan langsung terisi saat offline/sinyal lemah
+      if (globalTableData.length === 0) loadTodayCache();
+      renderPengawasTable();
+      computeAndRenderDashboard();
+      computeAndRenderMap();
+
+      if (!navigator.onLine) return;
+
+      try {
+        const data = await callApi('getTodayData', {}, { timeoutMs: 12000 });
+        if (!data || data.code === 'UNAUTHORIZED' || getSessionToken() !== reqToken) return;
+        globalTableData = data.tableData || (data.data && data.data.tableData) || [];
+        globalTodayPlanData = data.planData || (data.data && data.data.planData) || [];
+        saveTodayCache(globalTableData, globalTodayPlanData, reqToken);
+        renderPengawasTable();
+        computeAndRenderDashboard();
+        computeAndRenderMap();
+      } catch (e) {
+        // Pertahankan data cache bila koneksi gagal/timeout
+      }
+    }
+
+    function renderPengawasTable() {
+      const tbody = document.getElementById('pengawasTableBody');
+      const empty = document.getElementById('pengawasEmpty');
+      tbody.innerHTML = '';
+
+      let filteredData = globalTableData;
+      if (activeMitraFilter.pengawas !== 'Semua') {
+        filteredData = globalTableData.filter(function(r) { return sameMitra(r.mitra, activeMitraFilter.pengawas); });
+      }
+      if (filteredData.length === 0) {
+        empty.classList.remove('hidden');
+      } else {
+        empty.classList.add('hidden');
+        filteredData.forEach(function(row) {
+          const badgeColor = row.pengawas ? 'bg-theme4 text-theme1' : 'bg-red-100 text-red-700';
+          const safeId = escapeHtml(row.id);
+          tbody.innerHTML +=
+            '<tr class="hover:bg-gray-50 transition">' +
+              '<td class="p-4 text-gray-500 font-mono text-xs max-w-[120px] truncate" title="' + escapeHtml(row.time) + '">' + escapeHtml(row.time) + '</td>' +
+              '<td class="p-4 font-mono font-medium text-theme2">' + safeId + '</td>' +
+              '<td class="p-4 text-theme1 font-semibold">' + escapeHtml(row.surveyor) + ' <br><span class="text-xs text-gray-400 font-mono font-normal">Mitra: ' + escapeHtml(row.mitra) + '</span></td>' +
+              '<td class="p-4 text-gray-600 text-xs font-semibold">' + escapeHtml(row.area) + ' <br><span class="text-gray-400 font-normal">' + escapeHtml(row.material) + '</span></td>' +
+              '<td class="p-4 text-theme2 font-semibold text-sm">' + escapeHtml(row.nama_front || '-') + '</td>' +
+              '<td class="p-4"><span class="px-2 py-1 ' + badgeColor + ' rounded text-xs font-bold shadow-sm">' + escapeHtml(row.pengawas || 'Belum Diperiksa') + '</span></td>' +
+              '<td class="p-4 text-center space-x-2">' +
+                '<button data-action="details" data-id="' + safeId + '" class="p-2 bg-theme5 bg-opacity-30 text-theme1 hover:bg-theme4 rounded-lg"><i class="ph-fill ph-eye text-xl"></i></button>' +
+                '<button data-action="delete" data-id="' + safeId + '" data-sheet="Data" class="p-2 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg"><i class="ph-fill ph-trash text-xl"></i></button>' +
+              '</td>' +
+            '</tr>';
+        });
+      }
+    }
+
+    function renderSafePhotoBlock(container, url, emptyText) {
+      container.textContent = '';
+      if (url && url !== 'No Photo' && isSafeHttpUrl(url)) {
+        const cleanUrl = url.trim();
+        const img = document.createElement('img');
+        img.src = cleanUrl;
+        img.className = 'rounded border border-gray-200 w-full max-h-[250px] object-cover cursor-pointer hover:opacity-90 mb-2';
+        img.addEventListener('click', function() { window.open(cleanUrl, '_blank', 'noopener,noreferrer'); });
+
+        const link = document.createElement('a');
+        link.href = cleanUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'text-theme2 font-semibold hover:underline flex justify-center text-xs';
+        link.innerHTML = '<i class="ph ph-arrow-square-out mr-1"></i> Buka Gambar Full';
+
+        container.appendChild(img);
+        container.appendChild(link);
+        return true;
+      }
+      if (emptyText) {
+        const span = document.createElement('span');
+        span.className = 'text-gray-400 text-sm italic';
+        span.textContent = emptyText;
+        container.appendChild(span);
+      }
+      return false;
+    }
+
+    function openDetails(id) {
+      const rec = globalTableData.find(function(x) { return String(x.id) === String(id); });
+      if (!rec) return;
+      activeRecordId = rec.id;
+
+      const titleEl = document.getElementById('mdl_title');
+      titleEl.textContent = '';
+      const icon = document.createElement('i');
+      icon.className = 'ph ph-list-magnifying-glass mr-2 text-theme4';
+      const idSpan = document.createElement('span');
+      idSpan.className = 'text-theme4 ml-2 text-sm font-mono';
+      idSpan.textContent = String(rec.id || '');
+      titleEl.appendChild(icon);
+      titleEl.appendChild(document.createTextNode('Detail Data'));
+      titleEl.appendChild(idSpan);
+
+      document.getElementById('mdl_waktu').textContent = (rec.time || '-') + ' | ' + (rec.surveyor || '-');
+      document.getElementById('mdl_area').textContent = (rec.area || '-') + ' | ' + (rec.material || '-');
+      document.getElementById('mdl_front').textContent = rec.nama_front || '-';
+
+      renderSafePhotoBlock(document.getElementById('mdl_photo_container'), rec.photo_url, 'Tidak ada foto / Gagal Upload');
+
+      const hasSpvPhoto = renderSafePhotoBlock(document.getElementById('mdl_photo_spv_container'), rec.photo_spv, '');
+      document.getElementById('mdl_photo_spv_wrapper').style.display = hasSpvPhoto ? 'block' : 'none';
+
+      document.getElementById('mdl_e').textContent = rec.easting ?? '-';
+      document.getElementById('mdl_n').textContent = rec.northing ?? '-';
+      document.getElementById('mdl_act').textContent = rec.actual_level ?? '-';
+      document.getElementById('mdl_tinggi').textContent = rec.tinggi_benang ?? '-';
+      document.getElementById('mdl_trg').textContent = rec.target_rl ?? '-';
+      document.getElementById('mdl_rl').textContent = rec.rl_design ?? '-';
+      document.getElementById('mdl_grd').textContent = rec.grade ?? '-';
+      document.getElementById('modal_pengawas_input').value = rec.pengawas || '';
+
+      const canVerify = isPengawasRole(currentUser);
+      document.getElementById('pengawas_input_container').style.display = canVerify ? 'block' : 'none';
+      document.getElementById('btnSavePengawas').style.display = canVerify ? 'flex' : 'none';
+      document.getElementById('modalDetails').classList.remove('hidden');
       document.body.classList.add('no-scroll');
     }
 
-    function closeModal() { 
-      document.getElementById('modalDetails').classList.add('hidden'); document.body.classList.remove('no-scroll'); activeRecordId = null; 
-      document.getElementById('modal_photoInput').value = ''; document.getElementById('modal_photoFileName').textContent = 'Belum ada foto verifikasi.';
+    function closeModal() {
+      document.getElementById('modalDetails').classList.add('hidden');
+      document.body.classList.remove('no-scroll');
+      activeRecordId = null;
+      document.getElementById('modal_photoInput').value = '';
+      document.getElementById('modal_photoFileName').textContent = 'Belum ada foto verifikasi.';
     }
 
     async function savePengawas() {
-      const val = document.getElementById('modal_pengawas_input').value.trim(); const btn = document.getElementById('btnSavePengawas');
+      const val = document.getElementById('modal_pengawas_input').value.trim();
+      const btn = document.getElementById('btnSavePengawas');
       if (!val) { Swal.fire('Perhatian', 'Nama verifikator tidak boleh kosong', 'warning'); return; }
-      if (!navigator.onLine) { Swal.fire('Error', 'Internet terputus.', 'error'); return; }
-      
-      const fileInput = document.getElementById('modal_photoInput'); let photoBase64 = null; let photoMime = null;
-      if (fileInput.files.length > 0) { photoBase64 = await toBase64(fileInput.files[0]); photoMime = fileInput.files[0].type; }
+      if (!navigator.onLine) { Swal.fire('Error', 'Internet terputus. Verifikasi pengawas membutuhkan koneksi internet.', 'error'); return; }
 
-      btn.disabled = true; btn.innerHTML = '<div class="loader h-4 w-4 mr-2 border-2 border-white border-t-transparent rounded-full"></div>';
+      const fileInput = document.getElementById('modal_photoInput');
+      let photoBase64 = null;
+      let photoMime = null;
+      btn.disabled = true;
+      btn.innerHTML = '<div class="loader h-4 w-4 mr-2 border-2 border-white border-t-transparent rounded-full"></div>';
+
       try {
-         const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'updatePengawas', id: activeRecordId, nama_pengawas: val, photoBase64: photoBase64, photoMime: photoMime }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-         const data = await res.json();
-         if(data.status === 'success') { Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Disimpan', showConfirmButton: false, timer: 1500}); closeModal(); fetchTodayData(); }
-         else throw new Error(data.message);
-      } catch(err) { Swal.fire('Error', err.toString(), 'error'); }
-      btn.disabled = false; btn.innerHTML = '<i class="ph ph-check-circle text-lg mr-2"></i> Simpan';
+        if (fileInput.files.length > 0) {
+          const photoData = await readPhotoAsBase64(fileInput.files[0]);
+          photoBase64 = photoData.base64;
+          photoMime = photoData.mime;
+        }
+        const data = await callApi('updatePengawas', {
+          id: activeRecordId,
+          nama_pengawas: val,
+          photoBase64: photoBase64,
+          photoMime: photoMime
+        }, { timeoutMs: 60000 });
+
+        if (isApiSuccess(data)) {
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Disimpan', showConfirmButton: false, timer: 1500 });
+          closeModal();
+          fetchTodayData();
+        } else if (data && data.code !== 'UNAUTHORIZED') {
+          throw new Error(data.message || 'Gagal menyimpan verifikasi.');
+        }
+      } catch (err) {
+        Swal.fire('Error', err.message || String(err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="ph ph-check-circle text-lg mr-2"></i> Simpan';
+      }
     }
 
     function confirmDelete(id, sheetName) {
       if (!navigator.onLine) { Swal.fire('Error', 'Internet terputus.', 'error'); return; }
-      Swal.fire({ title: 'Hapus Data?', text: 'Data ' + id + ' akan dihapus.', icon: 'warning', showCancelButton: true, confirmButtonColor: '#e3342f', confirmButtonText: 'Hapus!' }).then(async function(result) { 
-        if (result.isConfirmed) { 
-           try {
-              let actionName = sheetName === 'Plan' ? 'deletePlanData' : (sheetName === 'Data' ? 'deleteRecord' : 'deleteMaster');
-              const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: actionName, id: id, sheetName: sheetName }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-              const data = await res.json();
-              if(data.status === 'success') { 
-                  Swal.fire('Dihapus!', '', 'success'); 
-                  if(sheetName === 'Data') fetchTodayData(); 
-                  else if(sheetName === 'Plan') fetchPlanData();
-                  else fetchManagementData();
-              } else throw new Error(data.message);
-           } catch(e) { Swal.fire('Error', e.toString(), 'error'); }
-        } 
+      Swal.fire({ title: 'Hapus Data?', text: 'Data ' + id + ' akan dihapus.', icon: 'warning', showCancelButton: true, confirmButtonColor: '#e3342f', confirmButtonText: 'Hapus!' }).then(async function(result) {
+        if (result.isConfirmed) {
+          try {
+            const actionName = sheetName === 'Plan' ? 'deletePlanData' : (sheetName === 'Data' ? 'deleteRecord' : 'deleteMaster');
+            const data = await callApi(actionName, { id: id, sheetName: sheetName });
+            if (isApiSuccess(data)) {
+              Swal.fire('Dihapus!', '', 'success');
+              if (sheetName === 'Data') fetchTodayData();
+              else if (sheetName === 'Plan') fetchPlanData();
+              else fetchManagementData();
+            } else if (data && data.code !== 'UNAUTHORIZED') {
+              throw new Error(data.message || 'Gagal menghapus data.');
+            }
+          } catch (e) {
+            Swal.fire('Error', e.message || String(e), 'error');
+          }
+        }
       });
     }
 
-    function getLocation() {
-      const coordInput = document.getElementById('coordinates'); coordInput.value = "Mencari GPS...";
-      if (navigator.geolocation) { navigator.geolocation.getCurrentPosition( function(p) { coordInput.value = p.coords.latitude + ', ' + p.coords.longitude; }, function(e) { coordInput.value = "Gagal GPS"; Swal.fire('Error', 'Izin lokasi tidak aktif', 'warning'); }, { enableHighAccuracy: true } ); }
-    }
-    
-    async function handleFormSubmit(e) {
-      e.preventDefault(); 
-      const form = document.getElementById('gradeboxForm'); const btnText = document.getElementById('btnText'), btnSpinner = document.getElementById('btnSpinner'), btn = document.getElementById('submitBtn');
-      btnText.textContent = "MEMPROSES..."; btnSpinner.classList.remove('hidden'); btn.disabled = true;
-      const formData = new FormData(form); const dataObj = Object.fromEntries(formData.entries()); dataObj.mitra_kerja = document.getElementById('mitra_kerja').value; 
-      const fileInput = document.getElementById('photoInput'); const hasFile = fileInput.files.length > 0; let file = hasFile ? fileInput.files[0] : null;
+    /* ==================== FORM SURVEY ==================== */
 
-      if (!navigator.onLine) {
-        try {
-          dataObj.offlineId = 'OFF-' + new Date().getTime(); 
-          if (hasFile) { dataObj.photoBase64 = await toBase64(file); dataObj.photoMime = file.type; } 
-          delete dataObj.photo; saveOfflineData(dataObj); 
-          Swal.fire('Disimpan Offline', 'Data disimpan di memori.', 'info');
-          form.reset(); document.getElementById('mitra_kerja').value = currentUser.mitra; document.getElementById('coordinates').value = ""; document.getElementById('photoFileName').textContent = "Belum ada foto yang dipilih."; filterSurveyor(); setDefaultDatetime(); toggleMaterial();
-        } catch (error) { Swal.fire('Gagal Menyimpan', 'Terjadi masalah memori lokal.', 'error'); }
-        btnText.textContent = "SUBMIT DATA"; btnSpinner.classList.add('hidden'); btn.disabled = false; return;
+    function getLocation() {
+      const coordInput = document.getElementById('coordinates');
+      coordInput.value = 'Mencari GPS...';
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          function(p) { coordInput.value = p.coords.latitude + ', ' + p.coords.longitude; },
+          function() { coordInput.value = 'Gagal GPS'; Swal.fire('Error', 'Izin lokasi tidak aktif', 'warning'); },
+          { enableHighAccuracy: true }
+        );
       }
+    }
+
+    function resetSurveyForm(form) {
+      form.reset();
+      ensureMitraOption(currentUser ? currentUser.mitra : '');
+      document.getElementById('coordinates').value = '';
+      document.getElementById('photoFileName').textContent = 'Belum ada foto yang dipilih.';
+      filterSurveyor();
+      setDefaultDatetime();
+      toggleMaterial();
+    }
+
+    async function handleFormSubmit(e) {
+      e.preventDefault();
+      if (!currentUser) return;
+      const form = document.getElementById('gradeboxForm');
+      const btnText = document.getElementById('btnText');
+      const btnSpinner = document.getElementById('btnSpinner');
+      const btn = document.getElementById('submitBtn');
+      btnText.textContent = 'MEMPROSES...';
+      btnSpinner.classList.remove('hidden');
+      btn.disabled = true;
+
+      const formData = new FormData(form);
+      const dataObj = Object.fromEntries(formData.entries());
+      dataObj.mitra_kerja = document.getElementById('mitra_kerja').value;
+      const fileInput = document.getElementById('photoInput');
+      const hasFile = fileInput.files.length > 0;
+      const file = hasFile ? fileInput.files[0] : null;
 
       try {
-        const pad = function(n) { return n < 10 ? '0'+n : n; }; const d = new Date();
-        dataObj.generatedId = 'GBX-' + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
-        if (hasFile) { btnText.textContent = "MEMBACA FOTO..."; dataObj.photoBase64 = await toBase64(file); dataObj.photoMime = file.type; } 
-        delete dataObj.photo; 
+        if (hasFile) {
+          btnText.textContent = 'KOMPRES FOTO...';
+          const photoData = await readPhotoAsBase64(file);
+          dataObj.photoBase64 = photoData.base64;
+          dataObj.photoMime = photoData.mime;
+        }
+        delete dataObj.photo;
 
-        btnText.textContent = "SIMPAN SERVER...";
-        const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'processFormLogic', data: dataObj }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-        const resJson = await res.json();
-        if (resJson.status === 'success') {
-          Swal.fire('Berhasil!', 'Data tersimpan ID: ' + resJson.data.id, 'success'); 
-          form.reset(); document.getElementById('mitra_kerja').value = currentUser.mitra; document.getElementById('coordinates').value = ""; document.getElementById('photoFileName').textContent = "Belum ada foto yang dipilih."; filterSurveyor(); setDefaultDatetime(); toggleMaterial(); fetchTodayData();
-        } else throw new Error(resJson.message);
-        
-        btnText.textContent = "SUBMIT DATA"; btnSpinner.classList.add('hidden'); btn.disabled = false;
-      } catch (err) { Swal.fire('Kesalahan', 'Gagal: '+err.message, 'error'); btnText.textContent = "SUBMIT DATA"; btnSpinner.classList.add('hidden'); btn.disabled = false; }
+        const pad = function(n) { return n < 10 ? '0' + n : String(n); };
+        const d = new Date();
+        const rand = Math.floor(Math.random() * 900 + 100);
+        dataObj.generatedId = 'GBX-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '-' + rand;
+
+        if (!navigator.onLine) {
+          dataObj.offlineId = 'OFF-' + Date.now() + '-' + rand;
+          dataObj.ownerUser = currentUser.user;
+          dataObj.ownerMitra = currentUser.mitra;
+          saveOfflineData(dataObj);
+          Swal.fire('Disimpan Offline', 'Data disimpan ke antrean perangkat.', 'info');
+          resetSurveyForm(form);
+          return;
+        }
+
+        btnText.textContent = 'SIMPAN SERVER...';
+        const resJson = await callApi('processFormLogic', { data: dataObj }, { timeoutMs: 45000 });
+        if (isApiSuccess(resJson)) {
+          const savedId = (resJson.data && resJson.data.id) ? resJson.data.id : dataObj.generatedId;
+          Swal.fire('Berhasil!', 'Data tersimpan ID: ' + savedId, 'success');
+          resetSurveyForm(form);
+          fetchTodayData();
+        } else if (resJson && resJson.code !== 'UNAUTHORIZED') {
+          throw new Error(resJson.message || 'Gagal menyimpan data.');
+        }
+      } catch (err) {
+        if (isNetworkFailure(err)) {
+          dataObj.offlineId = dataObj.offlineId || ('OFF-' + Date.now() + '-' + Math.floor(Math.random() * 900 + 100));
+          dataObj.ownerUser = currentUser.user;
+          dataObj.ownerMitra = currentUser.mitra;
+          try {
+            saveOfflineData(dataObj);
+            Swal.fire('Disimpan Offline', 'Koneksi terputus atau terlalu lambat. Data disimpan ke antrean offline dan dapat disinkronkan saat sinyal stabil.', 'info');
+            resetSurveyForm(form);
+          } catch (saveErr) {
+            Swal.fire('Gagal Menyimpan', saveErr.message, 'error');
+          }
+        } else {
+          Swal.fire('Kesalahan', 'Gagal: ' + (err.message || err), 'error');
+        }
+      } finally {
+        btnText.textContent = 'SUBMIT DATA';
+        btnSpinner.classList.add('hidden');
+        btn.disabled = false;
+      }
     }
 
-    // --- DASHBOARD ---
+    /* ==================== DASHBOARD ==================== */
+
     function computeAndRenderDashboard() {
       let bData = globalTableData;
-      if (activeMitraFilter.dashboard !== 'Semua') { bData = globalTableData.filter(function(r) { return r.mitra === activeMitraFilter.dashboard; }); }
-      
-      let pOB = 0, pCoal = 0, disp = 0; const matStats = {}, areaStats = {}; const timeMap = {};
-      
-      // Standard Parsing logic for YYYY-MM-DD HH:mm:ss
-      const sortedData = [...bData].sort(function(a, b) { return new Date(a.time.replace(" ", "T")) - new Date(b.time.replace(" ", "T")); });
+      if (activeMitraFilter.dashboard !== 'Semua') {
+        bData = globalTableData.filter(function(r) { return sameMitra(r.mitra, activeMitraFilter.dashboard); });
+      }
 
-      let buckets = []; 
-      let validDates = sortedData.map(function(d) { return new Date(d.time.replace(" ", "T")); }).filter(function(t) { return !isNaN(t.getTime()); });
+      let pOB = 0, pCoal = 0, disp = 0;
+      const matStats = {}, areaStats = {}, timeMap = {};
+
+      const sortedData = [...bData].sort(function(a, b) {
+        return new Date(String(a.time || '').replace(' ', 'T')) - new Date(String(b.time || '').replace(' ', 'T'));
+      });
+
+      let buckets = [];
+      let validDates = sortedData.map(function(d) { return new Date(String(d.time || '').replace(' ', 'T')); }).filter(function(t) { return !isNaN(t.getTime()); });
       if (validDates.length > 0) {
         let minH = validDates[0].getHours(), minM = validDates[0].getMinutes();
         let maxH = validDates[validDates.length - 1].getHours(), maxM = validDates[validDates.length - 1].getMinutes();
-        minM = minM < 30 ? 0 : 30; maxM = maxM < 30 ? 30 : 60; if (maxM === 60) { maxH++; maxM = 0; }
+        minM = minM < 30 ? 0 : 30;
+        maxM = maxM < 30 ? 30 : 60;
+        if (maxM === 60) { maxH++; maxM = 0; }
         let curH = minH, curM = minM;
-        while(curH < maxH || (curH === maxH && curM <= maxM)) { 
-            let hStr = curH < 10 ? '0' + curH : curH.toString(); 
-            let bStr = hStr + ':' + (curM === 0 ? '00' : '30'); 
-            buckets.push(bStr); timeMap[bStr] = { pit: 0, disp: 0 }; curM += 30; if(curM >= 60) { curH++; curM = 0; } 
+        while (curH < maxH || (curH === maxH && curM <= maxM)) {
+          let hStr = curH < 10 ? '0' + curH : curH.toString();
+          let bStr = hStr + ':' + (curM === 0 ? '00' : '30');
+          buckets.push(bStr);
+          timeMap[bStr] = { pit: 0, disp: 0 };
+          curM += 30;
+          if (curM >= 60) { curH++; curM = 0; }
         }
       }
 
       sortedData.forEach(function(r) {
-        if (r.area === 'Pit (Loading)' && r.material === 'OB') pOB++; if (r.area === 'Pit (Loading)' && r.material === 'Coal') pCoal++; if (r.area === 'Disposal (Dumping)') disp++;
+        if (r.area === 'Pit (Loading)' && r.material === 'OB') pOB++;
+        if (r.area === 'Pit (Loading)' && r.material === 'Coal') pCoal++;
+        if (r.area === 'Disposal (Dumping)') disp++;
         const isChecked = Boolean(r.pengawas && r.pengawas.toString().trim() !== '');
 
-        if (r.area === 'Pit (Loading)' && r.material) { if(!matStats[r.material]) matStats[r.material] = { checked: 0, unchecked: 0 }; if(isChecked) { matStats[r.material].checked++; } else { matStats[r.material].unchecked++; } }
-        if (r.area) { if(!areaStats[r.area]) areaStats[r.area] = { checked: 0, unchecked: 0 }; if(isChecked) { areaStats[r.area].checked++; } else { areaStats[r.area].unchecked++; } }
-        
-        if (r.time) { 
-            let dObj = new Date(r.time.replace(" ", "T"));
-            if (!isNaN(dObj.getTime())) {
-                let h = dObj.getHours(), m = dObj.getMinutes(), bucketM = m < 30 ? '00' : '30', hStr = h < 10 ? '0' + h : h.toString(), bucket = hStr + ':' + bucketM; 
-                if(timeMap[bucket]) { if(r.area === 'Pit (Loading)') timeMap[bucket].pit++; if(r.area === 'Disposal (Dumping)') timeMap[bucket].disp++; } 
+        if (r.area === 'Pit (Loading)' && r.material) {
+          if (!matStats[r.material]) matStats[r.material] = { checked: 0, unchecked: 0 };
+          if (isChecked) matStats[r.material].checked++; else matStats[r.material].unchecked++;
+        }
+        if (r.area) {
+          if (!areaStats[r.area]) areaStats[r.area] = { checked: 0, unchecked: 0 };
+          if (isChecked) areaStats[r.area].checked++; else areaStats[r.area].unchecked++;
+        }
+        if (r.time) {
+          let dObj = new Date(String(r.time).replace(' ', 'T'));
+          if (!isNaN(dObj.getTime())) {
+            let h = dObj.getHours(), m = dObj.getMinutes(), bucketM = m < 30 ? '00' : '30';
+            let hStr = h < 10 ? '0' + h : h.toString(), bucket = hStr + ':' + bucketM;
+            if (timeMap[bucket]) {
+              if (r.area === 'Pit (Loading)') timeMap[bucket].pit++;
+              if (r.area === 'Disposal (Dumping)') timeMap[bucket].disp++;
             }
+          }
         }
       });
 
-      // Menghitung Plan untuk Data Cards
       let planOB = 0, planCoal = 0, planDisp = 0;
       let planCardData = globalTodayPlanData || [];
-      if (activeMitraFilter.dashboard !== 'Semua') { planCardData = planCardData.filter(r => r.mitra === activeMitraFilter.dashboard); }
-      planCardData.forEach(r => { planOB += r.ob; planCoal += r.coal; planDisp += r.disposal; });
+      if (activeMitraFilter.dashboard !== 'Semua') {
+        planCardData = planCardData.filter(function(r) { return sameMitra(r.mitra, activeMitraFilter.dashboard); });
+      }
+      planCardData.forEach(function(r) {
+        planOB += Number(r.ob || 0);
+        planCoal += Number(r.coal || 0);
+        planDisp += Number(r.disposal || 0);
+      });
 
-      document.getElementById('cardTotal').textContent = bData.length; 
-      document.getElementById('cardPitOB').textContent = pOB + ' / ' + planOB; 
-      document.getElementById('cardPitCoal').textContent = pCoal + ' / ' + planCoal; 
+      document.getElementById('cardTotal').textContent = bData.length;
+      document.getElementById('cardPitOB').textContent = pOB + ' / ' + planOB;
+      document.getElementById('cardPitCoal').textContent = pCoal + ' / ' + planCoal;
       document.getElementById('cardDisposal').textContent = disp + ' / ' + planDisp;
-      
-      const mLabels = Object.keys(matStats); const aLabels = Object.keys(areaStats);
-      const mChecked = mLabels.map(function(k) { return matStats[k].checked; }); const mUnchecked = mLabels.map(function(k) { return matStats[k].unchecked; });
-      const aChecked = aLabels.map(function(k) { return areaStats[k].checked; }); const aUnchecked = aLabels.map(function(k) { return areaStats[k].unchecked; });
 
-      const mCheckedColors = mLabels.map(function(l) { return l === 'Coal' ? '#22577a' : '#80ed99'; }); const mUncheckedColors = mLabels.map(function(l) { return l === 'Coal' ? '#38a3a5' : '#c7f9cc'; });
-      const aCheckedColors = aLabels.map(function(l) { return l === 'Pit (Loading)' ? '#57cc99' : '#e36414'; }); const aUncheckedColors = aLabels.map(function(l) { return l === 'Pit (Loading)' ? '#80ed99' : '#fb8b24'; });
+      const mLabels = Object.keys(matStats);
+      const aLabels = Object.keys(areaStats);
+      const mChecked = mLabels.map(function(k) { return matStats[k].checked; });
+      const mUnchecked = mLabels.map(function(k) { return matStats[k].unchecked; });
+      const aChecked = aLabels.map(function(k) { return areaStats[k].checked; });
+      const aUnchecked = aLabels.map(function(k) { return areaStats[k].unchecked; });
 
-      Chart.defaults.color = '#22577a';
-      if(materialChartInst) materialChartInst.destroy(); materialChartInst = new Chart(document.getElementById('materialChart'), { type: 'bar', data: { labels: mLabels, datasets: [ { label: 'Telah Diperiksa', data: mChecked, backgroundColor: mCheckedColors }, { label: 'Belum Diperiksa', data: mUnchecked, backgroundColor: mUncheckedColors } ] }, options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, ticks: { stepSize: 1 } } }, onClick: function(e, els) { if(els.length > 0) { applyChartFilter('material', mLabels[els[0].index], els[0].datasetIndex === 0 ? 'checked' : 'unchecked'); } } } });
-      if(areaChartInst) areaChartInst.destroy(); areaChartInst = new Chart(document.getElementById('areaChart'), { type: 'bar', data: { labels: aLabels, datasets: [ { label: 'Telah Diperiksa', data: aChecked, backgroundColor: aCheckedColors }, { label: 'Belum Diperiksa', data: aUnchecked, backgroundColor: aUncheckedColors } ] }, options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, ticks: { stepSize: 1 } } }, onClick: function(e, els) { if(els.length > 0) { applyChartFilter('area', aLabels[els[0].index], els[0].datasetIndex === 0 ? 'checked' : 'unchecked'); } } } });
+      const mCheckedColors = mLabels.map(function(l) { return l === 'Coal' ? '#22577a' : '#80ed99'; });
+      const mUncheckedColors = mLabels.map(function(l) { return l === 'Coal' ? '#38a3a5' : '#c7f9cc'; });
+      const aCheckedColors = aLabels.map(function(l) { return l === 'Pit (Loading)' ? '#57cc99' : '#e36414'; });
+      const aUncheckedColors = aLabels.map(function(l) { return l === 'Pit (Loading)' ? '#80ed99' : '#fb8b24'; });
 
-      let cumPit = 0, cumDisp = 0; const tPit = [], tDisp = [];
-      buckets.forEach(function(b) { cumPit += timeMap[b].pit; cumDisp += timeMap[b].disp; tPit.push(cumPit); tDisp.push(cumDisp); });
+      if (typeof Chart !== 'undefined') {
+        Chart.defaults.color = '#22577a';
+        if (materialChartInst) materialChartInst.destroy();
+        materialChartInst = new Chart(document.getElementById('materialChart'), {
+          type: 'bar',
+          data: { labels: mLabels, datasets: [{ label: 'Telah Diperiksa', data: mChecked, backgroundColor: mCheckedColors }, { label: 'Belum Diperiksa', data: mUnchecked, backgroundColor: mUncheckedColors }] },
+          options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, ticks: { stepSize: 1 } } }, onClick: function(e, els) { if (els.length > 0) applyChartFilter('material', mLabels[els[0].index], els[0].datasetIndex === 0 ? 'checked' : 'unchecked'); } }
+        });
+        if (areaChartInst) areaChartInst.destroy();
+        areaChartInst = new Chart(document.getElementById('areaChart'), {
+          type: 'bar',
+          data: { labels: aLabels, datasets: [{ label: 'Telah Diperiksa', data: aChecked, backgroundColor: aCheckedColors }, { label: 'Belum Diperiksa', data: aUnchecked, backgroundColor: aUncheckedColors }] },
+          options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true, ticks: { stepSize: 1 } } }, onClick: function(e, els) { if (els.length > 0) applyChartFilter('area', aLabels[els[0].index], els[0].datasetIndex === 0 ? 'checked' : 'unchecked'); } }
+        });
 
-      if(timeChartInst) timeChartInst.destroy();
-      timeChartInst = new Chart(document.getElementById('timeChart'), { type: 'line', data: { labels: buckets, datasets: [ { label: 'Pit (Kumulatif)', data: tPit, borderColor: '#80ed99', backgroundColor: 'rgba(128, 237, 153, 0.2)', fill: true, tension: 0.3, borderWidth: 3 }, { label: 'Disposal (Kumulatif)', data: tDisp, borderColor: '#e36414', backgroundColor: 'rgba(227, 100, 20, 0.2)', fill: true, tension: 0.3, borderWidth: 3 } ] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, interaction: { mode: 'index', intersect: false } } });
+        let cumPit = 0, cumDisp = 0;
+        const tPit = [], tDisp = [];
+        buckets.forEach(function(b) { cumPit += timeMap[b].pit; cumDisp += timeMap[b].disp; tPit.push(cumPit); tDisp.push(cumDisp); });
+
+        if (timeChartInst) timeChartInst.destroy();
+        timeChartInst = new Chart(document.getElementById('timeChart'), {
+          type: 'line',
+          data: { labels: buckets, datasets: [{ label: 'Pit (Kumulatif)', data: tPit, borderColor: '#80ed99', backgroundColor: 'rgba(128, 237, 153, 0.2)', fill: true, tension: 0.3, borderWidth: 3 }, { label: 'Disposal (Kumulatif)', data: tDisp, borderColor: '#e36414', backgroundColor: 'rgba(227, 100, 20, 0.2)', fill: true, tension: 0.3, borderWidth: 3 }] },
+          options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }, interaction: { mode: 'index', intersect: false } }
+        });
+      }
 
       renderDashboardTable(bData);
     }
 
     function applyChartFilter(type, value, statusCheck) {
-      activeChartFilter = { type: type, value: value, statusCheck: statusCheck }; document.getElementById('btnResetFilter').classList.remove('hidden');
-      let bData = globalTableData; if (activeMitraFilter.dashboard !== 'Semua') { bData = globalTableData.filter(function(r) { return r.mitra === activeMitraFilter.dashboard; }); }
+      activeChartFilter = { type: type, value: value, statusCheck: statusCheck };
+      document.getElementById('btnResetFilter').classList.remove('hidden');
+      let bData = globalTableData;
+      if (activeMitraFilter.dashboard !== 'Semua') {
+        bData = globalTableData.filter(function(r) { return sameMitra(r.mitra, activeMitraFilter.dashboard); });
+      }
       renderDashboardTable(bData);
     }
-    function resetDashboardFilter() { activeChartFilter = { type: null, value: null, statusCheck: null }; document.getElementById('btnResetFilter').classList.add('hidden'); computeAndRenderDashboard(); }
+
+    function resetDashboardFilter() {
+      activeChartFilter = { type: null, value: null, statusCheck: null };
+      document.getElementById('btnResetFilter').classList.add('hidden');
+      computeAndRenderDashboard();
+    }
 
     function renderDashboardTable(bData) {
-      const tb = document.getElementById('dashboardTableBody'); const em = document.getElementById('dashTableEmpty'); const lbl = document.getElementById('tableFilterStatus'); tb.innerHTML = ''; let finalData = bData; 
-      if (activeChartFilter.type !== null) {
-        if (activeChartFilter.type === 'material') { finalData = finalData.filter(function(r) { return r.material === activeChartFilter.value && r.area === 'Pit (Loading)'; }); } 
-        else if (activeChartFilter.type === 'area') { finalData = finalData.filter(function(r) { return r.area === activeChartFilter.value; }); }
-        const wantChecked = activeChartFilter.statusCheck === 'checked'; finalData = finalData.filter(function(r) { const isCh = Boolean(r.pengawas && r.pengawas.toString().trim() !== ''); return isCh === wantChecked; });
-        lbl.textContent = 'Filter Aktif: ' + activeChartFilter.value + ' (' + (wantChecked ? 'Telah Diperiksa' : 'Belum Diperiksa') + ')';
-      } else { lbl.textContent = "Menampilkan: Semua Data"; }
-      
-      currentDashboardData = finalData;
+      const tb = document.getElementById('dashboardTableBody');
+      const em = document.getElementById('dashTableEmpty');
+      const lbl = document.getElementById('tableFilterStatus');
+      tb.innerHTML = '';
+      let finalData = bData;
 
-      if(finalData.length === 0){ em.classList.remove('hidden'); } else {
-        em.classList.add('hidden'); 
-        finalData.forEach(function(r) { 
-          const isVerified = Boolean(r.pengawas && r.pengawas.toString().trim() !== ''); const bColor = isVerified ? "text-theme1 bg-theme4 shadow-sm" : "text-red-500 bg-red-50";
-          tb.innerHTML += '<tr class="hover:bg-gray-50"><td class="p-3 font-mono text-gray-500 text-xs max-w-[150px] truncate" title="'+r.time+'">' + r.time + '</td><td class="p-3 font-semibold text-theme1">' + r.surveyor + ' <br><span class="text-xs font-normal text-gray-400">Mitra: ' + r.mitra + '</span></td><td class="p-3 text-gray-600">' + r.area + '</td><td class="p-3"><span class="px-2 py-1 bg-gray-100 rounded text-xs font-semibold">' + r.material + '</span></td><td class="p-3"><span class="px-2 py-1 rounded text-xs font-bold ' + bColor + '">' + (r.pengawas || "-") + '</span></td><td class="p-3 text-theme2 font-semibold">' + r.nama_front + '</td><td class="p-3 font-mono">' + r.grade + '</td></tr>'; 
+      if (activeChartFilter.type !== null) {
+        if (activeChartFilter.type === 'material') {
+          finalData = finalData.filter(function(r) { return r.material === activeChartFilter.value && r.area === 'Pit (Loading)'; });
+        } else if (activeChartFilter.type === 'area') {
+          finalData = finalData.filter(function(r) { return r.area === activeChartFilter.value; });
+        }
+        const wantChecked = activeChartFilter.statusCheck === 'checked';
+        finalData = finalData.filter(function(r) {
+          const isCh = Boolean(r.pengawas && r.pengawas.toString().trim() !== '');
+          return isCh === wantChecked;
+        });
+        lbl.textContent = 'Filter Aktif: ' + activeChartFilter.value + ' (' + (wantChecked ? 'Telah Diperiksa' : 'Belum Diperiksa') + ')';
+      } else {
+        lbl.textContent = 'Menampilkan: Semua Data';
+      }
+
+      currentDashboardData = finalData;
+      if (finalData.length === 0) {
+        em.classList.remove('hidden');
+      } else {
+        em.classList.add('hidden');
+        finalData.forEach(function(r) {
+          const isVerified = Boolean(r.pengawas && r.pengawas.toString().trim() !== '');
+          const bColor = isVerified ? 'text-theme1 bg-theme4 shadow-sm' : 'text-red-500 bg-red-50';
+          tb.innerHTML +=
+            '<tr class="hover:bg-gray-50">' +
+              '<td class="p-3 font-mono text-gray-500 text-xs max-w-[150px] truncate" title="' + escapeHtml(r.time) + '">' + escapeHtml(r.time) + '</td>' +
+              '<td class="p-3 font-semibold text-theme1">' + escapeHtml(r.surveyor) + ' <br><span class="text-xs font-normal text-gray-400">Mitra: ' + escapeHtml(r.mitra) + '</span></td>' +
+              '<td class="p-3 text-gray-600">' + escapeHtml(r.area) + '</td>' +
+              '<td class="p-3"><span class="px-2 py-1 bg-gray-100 rounded text-xs font-semibold">' + escapeHtml(r.material) + '</span></td>' +
+              '<td class="p-3"><span class="px-2 py-1 rounded text-xs font-bold ' + bColor + '">' + escapeHtml(r.pengawas || '-') + '</span></td>' +
+              '<td class="p-3 text-theme2 font-semibold">' + escapeHtml(r.nama_front) + '</td>' +
+              '<td class="p-3 font-mono">' + escapeHtml(r.grade) + '</td>' +
+            '</tr>';
         });
       }
     }
 
-    // --- PETA ---
-    function computeAndRenderMap() { let mData = globalTableData; if (activeMitraFilter.map !== 'Semua') { mData = globalTableData.filter(function(r) { return r.mitra === activeMitraFilter.map; }); } mData = mData.filter(function(r) { return r.lat && r.lng && r.lat !== 0 && r.lng !== 0; }); renderMap(mData); }
-    function renderMap(mD) {
-      if (!mapInstance) { mapInstance = L.map('mapContainer').setView([-2.16, 115.58], 11); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(mapInstance); }
-      if (mapMarkersLayer) mapInstance.removeLayer(mapMarkersLayer); mapMarkersLayer = L.featureGroup().addTo(mapInstance);
+    /* ==================== PETA ==================== */
 
-      if (mD && mD.length > 0) { 
-        mD.forEach(function(p) { 
-          const mIcon = getDynamicIcon(p.area, p.material); const isVerified = Boolean(p.pengawas && p.pengawas.toString().trim() !== '');
-          const popupContent = '<div style="min-width: 220px;" class="font-sans"><h4 style="font-weight: bold; margin-bottom: 8px; padding-bottom:4px; color: #22577a; border-bottom: 2px solid #57cc99;">ID: ' + p.id + '</h4><table style="width: 100%; font-size: 11px; border-collapse: collapse;"><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold; width: 35%;">Waktu</td><td style="padding: 3px 0; color:#22577a;">' + p.time + '</td></tr><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Surveyor</td><td style="padding: 3px 0; color:#22577a;">' + p.surveyor + ' (' + p.mitra + ')</td></tr><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Area</td><td style="padding: 3px 0; color:#22577a;">' + p.area + '</td></tr><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Material</td><td style="padding: 3px 0; color:#22577a;">' + p.material + '</td></tr><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Front</td><td style="padding: 3px 0; color:#22577a;">' + p.nama_front + '</td></tr><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Grade</td><td style="padding: 3px 0; color:#22577a; font-family: monospace;">' + p.grade + '</td></tr><tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Status</td><td style="padding: 3px 0;"><span style="background-color:' + (isVerified ? '#80ed99' : '#fee2e2') + '; color:' + (isVerified ? '#22577a' : '#b91c1c') + '; padding: 2px 6px; border-radius: 4px; font-weight: bold;">' + (p.pengawas || 'Belum Diperiksa') + '</span></td></tr></table></div>';
-          const mk = L.marker([p.lat, p.lng], {icon: mIcon}).bindPopup(popupContent); mapMarkersLayer.addLayer(mk); 
-        }); 
-        if (!document.getElementById('section-map').classList.contains('hidden')) { try { mapInstance.fitBounds(mapMarkersLayer.getBounds(), { padding: [50, 50] }); } catch(e){} }
+    function computeAndRenderMap() {
+      let mData = globalTableData;
+      if (activeMitraFilter.map !== 'Semua') {
+        mData = globalTableData.filter(function(r) { return sameMitra(r.mitra, activeMitraFilter.map); });
+      }
+      mData = mData.filter(function(r) { return r.lat && r.lng && r.lat !== 0 && r.lng !== 0; });
+      renderMap(mData);
+    }
+
+    function renderMap(mD) {
+      if (typeof L === 'undefined') return;
+      if (!mapInstance) {
+        mapInstance = L.map('mapContainer').setView([-2.16, 115.58], 11);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(mapInstance);
+      }
+      if (mapMarkersLayer) mapInstance.removeLayer(mapMarkersLayer);
+      mapMarkersLayer = L.featureGroup().addTo(mapInstance);
+
+      if (mD && mD.length > 0) {
+        mD.forEach(function(p) {
+          const mIcon = getDynamicIcon(p.area, p.material);
+          const isVerified = Boolean(p.pengawas && p.pengawas.toString().trim() !== '');
+          const popupContent =
+            '<div style="min-width: 220px;" class="font-sans">' +
+              '<h4 style="font-weight: bold; margin-bottom: 8px; padding-bottom:4px; color: #22577a; border-bottom: 2px solid #57cc99;">ID: ' + escapeHtml(p.id) + '</h4>' +
+              '<table style="width: 100%; font-size: 11px; border-collapse: collapse;">' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold; width: 35%;">Waktu</td><td style="padding: 3px 0; color:#22577a;">' + escapeHtml(p.time) + '</td></tr>' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Surveyor</td><td style="padding: 3px 0; color:#22577a;">' + escapeHtml(p.surveyor) + ' (' + escapeHtml(p.mitra) + ')</td></tr>' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Area</td><td style="padding: 3px 0; color:#22577a;">' + escapeHtml(p.area) + '</td></tr>' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Material</td><td style="padding: 3px 0; color:#22577a;">' + escapeHtml(p.material) + '</td></tr>' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Front</td><td style="padding: 3px 0; color:#22577a;">' + escapeHtml(p.nama_front) + '</td></tr>' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Grade</td><td style="padding: 3px 0; color:#22577a; font-family: monospace;">' + escapeHtml(p.grade) + '</td></tr>' +
+                '<tr><td style="padding: 3px 0; color: #38a3a5; font-weight: bold;">Status</td><td style="padding: 3px 0;"><span style="background-color:' + (isVerified ? '#80ed99' : '#fee2e2') + '; color:' + (isVerified ? '#22577a' : '#b91c1c') + '; padding: 2px 6px; border-radius: 4px; font-weight: bold;">' + escapeHtml(p.pengawas || 'Belum Diperiksa') + '</span></td></tr>' +
+              '</table>' +
+            '</div>';
+          const mk = L.marker([p.lat, p.lng], { icon: mIcon }).bindPopup(popupContent);
+          mapMarkersLayer.addLayer(mk);
+        });
+        if (!document.getElementById('section-map').classList.contains('hidden')) {
+          try { mapInstance.fitBounds(mapMarkersLayer.getBounds(), { padding: [50, 50] }); } catch (e) {}
+        }
       }
     }
 
-    // --- DATA PLAN ---
-    let globalPlanData = [];
+    /* ==================== DATA PLAN ==================== */
+
     async function fetchPlanData() {
-        if(!navigator.onLine) return;
-        const empty = document.getElementById('planEmpty'); const tb = document.getElementById('planTableBody');
-        empty.classList.remove('hidden'); empty.textContent = 'Loading...'; tb.innerHTML = '';
-        try {
-            const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'getPlanData' }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-            const json = await res.json();
-            if(json.status === 'success') { globalPlanData = json.data || []; renderPlanTable(); } else throw new Error(json.message);
-        } catch(e) { empty.textContent = 'Gagal memuat data plan.'; }
+      if (!currentUser) return;
+      const empty = document.getElementById('planEmpty');
+      const tb = document.getElementById('planTableBody');
+      if (!navigator.onLine) {
+        if (globalPlanData.length > 0) renderPlanTable();
+        else { empty.classList.remove('hidden'); empty.textContent = 'Offline. Hubungkan ke internet untuk memuat Data Plan.'; tb.innerHTML = ''; }
+        return;
+      }
+      empty.classList.remove('hidden');
+      empty.textContent = 'Loading...';
+      tb.innerHTML = '';
+      try {
+        const json = await callApi('getPlanData');
+        if (isApiSuccess(json)) {
+          globalPlanData = json.data || [];
+          renderPlanTable();
+        } else if (json && json.code !== 'UNAUTHORIZED') {
+          throw new Error(json.message);
+        }
+      } catch (e) {
+        empty.textContent = 'Gagal memuat data plan.';
+      }
     }
 
     function renderPlanTable() {
-        const tb = document.getElementById('planTableBody'); const empty = document.getElementById('planEmpty'); tb.innerHTML = '';
-        let filtered = globalPlanData;
-        if(currentUser && currentUser.user !== 'user_adaro') { filtered = globalPlanData.filter(function(r) { return r['Mitra Kerja'] === currentUser.mitra; }); }
-        if(filtered.length === 0) { empty.classList.remove('hidden'); empty.textContent = 'Tidak ada data Plan.'; }
-        else {
-            empty.classList.add('hidden');
-            filtered.forEach(function(r) {
-                tb.innerHTML += '<tr class="hover:bg-gray-50"><td class="p-4 font-mono text-theme2">' + r.ID + '</td><td class="p-4 font-semibold text-xs">' + r.Date + '</td><td class="p-4 text-theme1">' + r['Mitra Kerja'] + '</td><td class="p-4 text-center">' + (r['Loading OB']||0) + '</td><td class="p-4 text-center">' + (r['Loading Coal']||0) + '</td><td class="p-4 text-center text-theme2 font-bold">' + (r['Disposal']||0) + '</td><td class="p-4 text-center"><button onclick="editPlan(\''+r.ID+'\')" class="p-1 text-theme2 hover:bg-theme5 rounded"><i class="ph-fill ph-pencil-simple text-lg"></i></button> <button onclick="confirmDelete(\''+r.ID+'\', \'Plan\')" class="p-1 text-red-500 hover:bg-red-100 rounded"><i class="ph-fill ph-trash text-lg"></i></button></td></tr>';
-            });
-        }
+      const tb = document.getElementById('planTableBody');
+      const empty = document.getElementById('planEmpty');
+      tb.innerHTML = '';
+      let filtered = globalPlanData;
+      if (currentUser && !isSuperUser(currentUser)) {
+        filtered = globalPlanData.filter(function(r) { return sameMitra(r['Mitra Kerja'], currentUser.mitra); });
+      }
+      if (filtered.length === 0) {
+        empty.classList.remove('hidden');
+        empty.textContent = 'Tidak ada data Plan.';
+      } else {
+        empty.classList.add('hidden');
+        filtered.forEach(function(r) {
+          const safeId = escapeHtml(r.ID);
+          tb.innerHTML +=
+            '<tr class="hover:bg-gray-50">' +
+              '<td class="p-4 font-mono text-theme2">' + safeId + '</td>' +
+              '<td class="p-4 font-semibold text-xs">' + escapeHtml(r.Date) + '</td>' +
+              '<td class="p-4 text-theme1">' + escapeHtml(r['Mitra Kerja']) + '</td>' +
+              '<td class="p-4 text-center">' + escapeHtml(r['Loading OB'] || 0) + '</td>' +
+              '<td class="p-4 text-center">' + escapeHtml(r['Loading Coal'] || 0) + '</td>' +
+              '<td class="p-4 text-center text-theme2 font-bold">' + escapeHtml(r['Disposal'] || 0) + '</td>' +
+              '<td class="p-4 text-center">' +
+                '<button data-action="edit-plan" data-id="' + safeId + '" class="p-1 text-theme2 hover:bg-theme5 rounded"><i class="ph-fill ph-pencil-simple text-lg"></i></button> ' +
+                '<button data-action="delete" data-id="' + safeId + '" class="p-1 text-red-500 hover:bg-red-100 rounded"><i class="ph-fill ph-trash text-lg"></i></button>' +
+              '</td>' +
+            '</tr>';
+        });
+      }
     }
 
     function openPlanModal() {
-        document.getElementById('planForm').reset(); document.getElementById('plan_id').value = '';
-        const m = currentUser.user === 'user_adaro' ? 'Adaro' : currentUser.mitra;
-        document.getElementById('plan_mitra').value = m; document.getElementById('modalPlan').classList.remove('hidden');
+      document.getElementById('planForm').reset();
+      document.getElementById('plan_id').value = '';
+      document.getElementById('plan_mitra').value = normalizeMitraForWrite(currentUser);
+      document.getElementById('modalPlan').classList.remove('hidden');
     }
+
     function closePlanModal() { document.getElementById('modalPlan').classList.add('hidden'); }
 
     function editPlan(id) {
-        const rec = globalPlanData.find(function(x) { return x.ID === id; }); if(!rec) return;
-        document.getElementById('plan_id').value = rec.ID; 
-        
-        let editDateStr = rec.Date;
-        if (editDateStr && editDateStr.includes(' ')) editDateStr = editDateStr.split(' ')[0];
+      const rec = globalPlanData.find(function(x) { return String(x.ID) === String(id); });
+      if (!rec) return;
+      document.getElementById('plan_id').value = rec.ID;
+      let editDateStr = String(rec.Date || '');
+      if (editDateStr.includes(' ')) editDateStr = editDateStr.split(' ')[0];
+      else if (editDateStr.includes('T')) editDateStr = editDateStr.split('T')[0];
 
-        document.getElementById('plan_date').value = editDateStr; 
-        document.getElementById('plan_mitra').value = rec['Mitra Kerja']; document.getElementById('plan_ob').value = rec['Loading OB']; document.getElementById('plan_coal').value = rec['Loading Coal']; document.getElementById('plan_disposal').value = rec['Disposal']; document.getElementById('modalPlan').classList.remove('hidden');
+      document.getElementById('plan_date').value = editDateStr;
+      document.getElementById('plan_mitra').value = rec['Mitra Kerja'];
+      document.getElementById('plan_ob').value = rec['Loading OB'];
+      document.getElementById('plan_coal').value = rec['Loading Coal'];
+      document.getElementById('plan_disposal').value = rec['Disposal'];
+      document.getElementById('modalPlan').classList.remove('hidden');
     }
 
     async function savePlan(e) {
-        e.preventDefault(); const btn = document.getElementById('btnSavePlan'); btn.disabled = true; btn.textContent = 'Menyimpan...';
-        const payload = { id: document.getElementById('plan_id').value, date: document.getElementById('plan_date').value, mitra: document.getElementById('plan_mitra').value, ob: document.getElementById('plan_ob').value, coal: document.getElementById('plan_coal').value, disposal: document.getElementById('plan_disposal').value };
-        try {
-            const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'savePlanData', data: payload }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-            const json = await res.json();
-            if(json.status === 'success') { Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Plan Disimpan', showConfirmButton: false, timer: 1500}); closePlanModal(); fetchPlanData(); } else throw new Error(json.message);
-        } catch(err) { Swal.fire('Error', err.toString(), 'error'); }
-        btn.disabled = false; btn.textContent = 'Simpan';
+      e.preventDefault();
+      if (!navigator.onLine) { Swal.fire('Offline', 'Simpan Plan membutuhkan koneksi internet.', 'warning'); return; }
+      const btn = document.getElementById('btnSavePlan');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      const payload = {
+        id: document.getElementById('plan_id').value,
+        date: document.getElementById('plan_date').value,
+        mitra: document.getElementById('plan_mitra').value,
+        ob: document.getElementById('plan_ob').value,
+        coal: document.getElementById('plan_coal').value,
+        disposal: document.getElementById('plan_disposal').value
+      };
+      try {
+        const json = await callApi('savePlanData', { data: payload });
+        if (isApiSuccess(json)) {
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Plan Disimpan', showConfirmButton: false, timer: 1500 });
+          closePlanModal();
+          fetchPlanData();
+        } else if (json && json.code !== 'UNAUTHORIZED') {
+          throw new Error(json.message);
+        }
+      } catch (err) {
+        Swal.fire('Error', err.message || String(err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan';
+      }
     }
 
-    // --- DATA MANAGEMENT (MASTER) ---
+    /* ==================== DATA MANAGEMENT (MASTER) ==================== */
+
     function toggleMgmtFilters() {
-       const sheet = document.getElementById('mgmtSelect').value;
-       const filters = document.getElementById('mgmtDateFilters');
-       if (sheet === 'Data') filters.classList.remove('hidden'); else filters.classList.add('hidden');
+      const sheet = document.getElementById('mgmtSelect').value;
+      const filters = document.getElementById('mgmtDateFilters');
+      if (sheet === 'Data') {
+        filters.classList.remove('hidden');
+        filters.classList.add('flex');
+      } else {
+        filters.classList.add('hidden');
+        filters.classList.remove('flex');
+      }
     }
 
     async function fetchManagementData() {
-        if(!navigator.onLine) return;
-        const sheet = document.getElementById('mgmtSelect').value;
-        const start = document.getElementById('mgmt_start').value; const end = document.getElementById('mgmt_end').value;
-        const tbH = document.getElementById('mgmtTableHead'); const tbB = document.getElementById('mgmtTableBody'); const empty = document.getElementById('mgmtEmpty');
-        empty.classList.remove('hidden'); empty.textContent = 'Loading...'; tbH.innerHTML = ''; tbB.innerHTML = ''; document.getElementById('btnMgmtAdd').style.display = sheet === 'Data' ? 'none' : 'flex';
+      if (!currentUser) return;
+      const sheet = document.getElementById('mgmtSelect').value;
+      const tbH = document.getElementById('mgmtTableHead');
+      const tbB = document.getElementById('mgmtTableBody');
+      const empty = document.getElementById('mgmtEmpty');
+      document.getElementById('btnMgmtAdd').style.display = sheet === 'Data' ? 'none' : 'flex';
 
-        try {
-            const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'getMasterData', sheetName: sheet, startDate: start, endDate: end }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-            const json = await res.json();
-            if(json.status === 'success') {
-                let mData = json.data || [];
-                if(currentUser && currentUser.user !== 'user_adaro') {
-                    if (sheet === 'Surveyor') mData = mData.filter(function(r) { return r['Mitra'] === currentUser.mitra || r['Mitra Kerja'] === currentUser.mitra; });
-                    else if (sheet === 'Data') mData = mData.filter(function(r) { return r['Mitra Kerja'] === currentUser.mitra; });
-                }
-                currentMgmtData = mData; mgmtCurrentPage = 1; renderMgmtTable();
-            } else throw new Error(json.message);
-        } catch(e) { empty.textContent = 'Gagal memuat data master.'; }
+      if (!navigator.onLine) {
+        if (currentMgmtData.length > 0) renderMgmtTable();
+        else { empty.classList.remove('hidden'); empty.textContent = 'Offline. Hubungkan ke internet untuk memuat data master.'; tbH.innerHTML = ''; tbB.innerHTML = ''; }
+        return;
+      }
+
+      const start = document.getElementById('mgmt_start').value;
+      const end = document.getElementById('mgmt_end').value;
+      empty.classList.remove('hidden');
+      empty.textContent = 'Loading...';
+      tbH.innerHTML = '';
+      tbB.innerHTML = '';
+
+      try {
+        const json = await callApi('getMasterData', { sheetName: sheet, startDate: start, endDate: end });
+        if (isApiSuccess(json)) {
+          let mData = json.data || [];
+          if (currentUser && !isSuperUser(currentUser)) {
+            if (sheet === 'Surveyor') mData = mData.filter(function(r) { return sameMitra(r['Mitra'], currentUser.mitra) || sameMitra(r['Mitra Kerja'], currentUser.mitra); });
+            else if (sheet === 'Data') mData = mData.filter(function(r) { return sameMitra(r['Mitra Kerja'], currentUser.mitra); });
+          }
+          currentMgmtData = mData;
+          mgmtCurrentPage = 1;
+          renderMgmtTable();
+        } else if (json && json.code !== 'UNAUTHORIZED') {
+          throw new Error(json.message);
+        }
+      } catch (e) {
+        empty.textContent = 'Gagal memuat data master.';
+      }
     }
 
     function renderMgmtTable() {
-        const sheet = document.getElementById('mgmtSelect').value;
-        const tbH = document.getElementById('mgmtTableHead'); const tbB = document.getElementById('mgmtTableBody'); const empty = document.getElementById('mgmtEmpty'); const pagi = document.getElementById('mgmtPagination');
-        
-        if(currentMgmtData.length === 0) { 
-           empty.classList.remove('hidden'); empty.textContent = 'Data Kosong / Tidak Ada Dalam Rentang Waktu.'; tbH.innerHTML=''; tbB.innerHTML=''; pagi.innerHTML=''; return; 
-        }
-        
-        empty.classList.add('hidden');
-        const keys = Object.keys(currentMgmtData[0]); let headHtml = '<tr>';
-        keys.forEach(function(k) { headHtml += '<th class="p-3">' + k + '</th>'; });
-        if(sheet === 'Surveyor') headHtml += '<th class="p-3 text-center">Action</th>';
-        headHtml += '</tr>'; tbH.innerHTML = headHtml;
+      const sheet = document.getElementById('mgmtSelect').value;
+      const tbH = document.getElementById('mgmtTableHead');
+      const tbB = document.getElementById('mgmtTableBody');
+      const empty = document.getElementById('mgmtEmpty');
+      const pagi = document.getElementById('mgmtPagination');
 
-        const startIndex = (mgmtCurrentPage - 1) * mgmtRowsPerPage; const endIndex = startIndex + mgmtRowsPerPage;
-        const paginatedData = currentMgmtData.slice(startIndex, endIndex);
-
+      if (currentMgmtData.length === 0) {
+        empty.classList.remove('hidden');
+        empty.textContent = 'Data Kosong / Tidak Ada Dalam Rentang Waktu.';
+        tbH.innerHTML = '';
         tbB.innerHTML = '';
-        paginatedData.forEach(function(row) {
-            let rowHtml = '<tr class="hover:bg-gray-50">';
-            keys.forEach(function(k) { 
-                let displayVal = row[k] || '-';
-                let addClass = '';
-                // Add formatting for ISO String specifically
-                if (typeof displayVal === 'string' && displayVal.includes('T') && displayVal.includes('Z')) addClass = 'text-[10px] font-mono';
-                rowHtml += '<td class="p-3 truncate max-w-[150px] '+addClass+'" title="'+displayVal+'">' + displayVal + '</td>'; 
-            });
-            if(sheet === 'Surveyor') {
-                const recId = row['ID'] || row[keys[0]];
-                rowHtml += '<td class="p-3 text-center"><button onclick="confirmDelete(\''+recId+'\', \''+sheet+'\')" class="p-1 text-red-500 hover:bg-red-100 rounded"><i class="ph-fill ph-trash text-lg"></i></button></td>';
-            }
-            rowHtml += '</tr>'; tbB.innerHTML += rowHtml;
-        });
+        pagi.innerHTML = '';
+        return;
+      }
 
-        const totalPages = Math.ceil(currentMgmtData.length / mgmtRowsPerPage);
-        pagi.innerHTML = '<button onclick="changeMgmtPage(-1)" '+(mgmtCurrentPage===1?'disabled':'')+' class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded font-semibold disabled:opacity-50">Prev</button>' +
-                         '<span>Page ' + mgmtCurrentPage + ' of ' + totalPages + ' (Total: '+currentMgmtData.length+')</span>' +
-                         '<button onclick="changeMgmtPage(1)" '+(mgmtCurrentPage===totalPages||totalPages===0?'disabled':'')+' class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded font-semibold disabled:opacity-50">Next</button>';
+      empty.classList.add('hidden');
+      const keys = Object.keys(currentMgmtData[0]).filter(function(k) {
+        const kl = k.toLowerCase();
+        return kl !== 'password' && kl !== 'token_hash';
+      });
+      let headHtml = '<tr>';
+      keys.forEach(function(k) { headHtml += '<th class="p-3">' + escapeHtml(k) + '</th>'; });
+      if (sheet === 'Surveyor') headHtml += '<th class="p-3 text-center">Action</th>';
+      headHtml += '</tr>';
+      tbH.innerHTML = headHtml;
+
+      const startIndex = (mgmtCurrentPage - 1) * mgmtRowsPerPage;
+      const paginatedData = currentMgmtData.slice(startIndex, startIndex + mgmtRowsPerPage);
+
+      tbB.innerHTML = '';
+      paginatedData.forEach(function(row) {
+        let rowHtml = '<tr class="hover:bg-gray-50">';
+        keys.forEach(function(k) {
+          let displayVal = (row[k] !== null && row[k] !== undefined && row[k] !== '') ? String(row[k]) : '-';
+          let addClass = (displayVal.includes('T') && displayVal.includes('Z')) ? 'text-[10px] font-mono' : '';
+          rowHtml += '<td class="p-3 truncate max-w-[150px] ' + addClass + '" title="' + escapeHtml(displayVal) + '">' + escapeHtml(displayVal) + '</td>';
+        });
+        if (sheet === 'Surveyor') {
+          const recId = row['ID'] || row['id'] || row[keys[0]];
+          rowHtml += '<td class="p-3 text-center"><button data-action="delete" data-id="' + escapeHtml(recId) + '" data-sheet="' + escapeHtml(sheet) + '" class="p-1 text-red-500 hover:bg-red-100 rounded"><i class="ph-fill ph-trash text-lg"></i></button></td>';
+        }
+        rowHtml += '</tr>';
+        tbB.innerHTML += rowHtml;
+      });
+
+      const totalPages = Math.ceil(currentMgmtData.length / mgmtRowsPerPage);
+      pagi.innerHTML =
+        '<button onclick="changeMgmtPage(-1)" ' + (mgmtCurrentPage === 1 ? 'disabled' : '') + ' class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded font-semibold disabled:opacity-50">Prev</button>' +
+        '<span>Page ' + mgmtCurrentPage + ' of ' + totalPages + ' (Total: ' + currentMgmtData.length + ')</span>' +
+        '<button onclick="changeMgmtPage(1)" ' + (mgmtCurrentPage === totalPages || totalPages === 0 ? 'disabled' : '') + ' class="px-3 py-1 bg-gray-200 hover:bg-gray-300 rounded font-semibold disabled:opacity-50">Next</button>';
     }
 
     function changeMgmtPage(direction) { mgmtCurrentPage += direction; renderMgmtTable(); }
 
     function openMgmtModal() {
-        const sheet = document.getElementById('mgmtSelect').value; document.getElementById('mgmtForm').reset(); document.getElementById('mgmt_sheet').value = sheet;
-        const fields = document.getElementById('mgmt_fields'); fields.innerHTML = '';
-        if (sheet === 'Surveyor') {
-            const m = currentUser.user === 'user_adaro' ? 'Adaro' : currentUser.mitra;
-            fields.innerHTML = '<div><label class="block text-sm font-semibold mb-1">Nama Surveyor</label><input type="text" id="mgmt_nama" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div><div><label class="block text-sm font-semibold mb-1 mt-3">Mitra Kerja</label><input type="text" id="mgmt_mitra" value="'+m+'" readonly class="w-full border border-gray-300 rounded px-3 py-2 bg-gray-100 text-gray-500 font-bold"></div>';
-        }
-        document.getElementById('modalMgmt').classList.remove('hidden');
+      const sheet = document.getElementById('mgmtSelect').value;
+      document.getElementById('mgmtForm').reset();
+      document.getElementById('mgmt_sheet').value = sheet;
+      const fields = document.getElementById('mgmt_fields');
+      fields.innerHTML = '';
+      if (sheet === 'Surveyor') {
+        fields.innerHTML =
+          '<div><label class="block text-sm font-semibold mb-1">Nama Surveyor</label><input type="text" id="mgmt_nama" required class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:border-theme2"></div>' +
+          '<div><label class="block text-sm font-semibold mb-1 mt-3">Mitra Kerja</label><input type="text" id="mgmt_mitra" readonly class="w-full border border-gray-300 rounded px-3 py-2 bg-gray-100 text-gray-500 font-bold"></div>';
+        document.getElementById('mgmt_mitra').value = normalizeMitraForWrite(currentUser);
+      }
+      document.getElementById('modalMgmt').classList.remove('hidden');
     }
-    
+
     function closeMgmtModal() { document.getElementById('modalMgmt').classList.add('hidden'); }
 
     async function saveMgmt(e) {
-        e.preventDefault(); const btn = document.getElementById('btnSaveMgmt'); btn.disabled = true; btn.textContent = 'Menyimpan...';
-        const sheet = document.getElementById('mgmt_sheet').value; let payload = {};
-        if (sheet === 'Surveyor') { payload = { nama: document.getElementById('mgmt_nama').value, mitra: document.getElementById('mgmt_mitra').value }; }
-        try {
-            const res = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveMasterData', sheetName: sheet, data: payload }), headers: { "Content-Type": "text/plain;charset=utf-8" }, redirect: "follow" });
-            const json = await res.json();
-            if(json.status === 'success') { Swal.fire({toast: true, position: 'top-end', icon: 'success', title: 'Data Disimpan', showConfirmButton: false, timer: 1500}); closeMgmtModal(); fetchManagementData(); } else throw new Error(json.message);
-        } catch(err) { Swal.fire('Error', err.toString(), 'error'); }
-        btn.disabled = false; btn.textContent = 'Simpan';
+      e.preventDefault();
+      if (!navigator.onLine) { Swal.fire('Offline', 'Simpan data master membutuhkan koneksi internet.', 'warning'); return; }
+      const btn = document.getElementById('btnSaveMgmt');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      const sheet = document.getElementById('mgmt_sheet').value;
+      let payload = {};
+      if (sheet === 'Surveyor') {
+        payload = {
+          nama: document.getElementById('mgmt_nama').value.trim(),
+          mitra: document.getElementById('mgmt_mitra').value
+        };
+      }
+      try {
+        const json = await callApi('saveMasterData', { sheetName: sheet, data: payload });
+        if (isApiSuccess(json)) {
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Data Disimpan', showConfirmButton: false, timer: 1500 });
+          closeMgmtModal();
+          fetchManagementData();
+        } else if (json && json.code !== 'UNAUTHORIZED') {
+          throw new Error(json.message);
+        }
+      } catch (err) {
+        Swal.fire('Error', err.message || String(err), 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan';
+      }
     }
-
   </script>
 </body>
-</html>
+</html>          
